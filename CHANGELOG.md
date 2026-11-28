@@ -4,6 +4,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+### Added
+- A short tick on the left edge of each eligible menu-bar track shows how much of the quota window has elapsed. The tick rises toward reset while the fill shows usage.
+- Hover over the menu-bar indicators to see the time until each displayed window resets, in the same order as the bars.
+
+### Changed
+- The dropdown gives the reset countdown the same emphasis as the usage percentage. Countdown text includes minutes for windows resetting within a day and wraps below long names when needed.
+
 ## [0.3.1] - 2026-11-23
 
 ### Changed
