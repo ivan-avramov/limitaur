@@ -153,6 +153,9 @@ public struct PresentationState: Sendable {
     /// The subset of `unavailableProviders` with a projected row that is unauthenticated.
     public let signInProviders: Set<ProviderID>
     public let accessibilitySummary: String
+    public let statusTooltip: String
+    /// Reset positions in displayed order, with nil for a window without duration evidence.
+    public let resetElapsedFractions: [Double?]
 }
 
 /// All visible state is derived from one wall/continuous-clock sample. The caller
@@ -227,10 +230,24 @@ public func projectDisplay(_ display: MonitorDisplay, count requestedCount: Int,
     for row in rows where row.health != .healthy {
         labels.append("\(row.profile.providerID.rawValue), \(row.profile.label), \(row.health.rawValue)")
     }
+    let summary = labels.joined(separator: "; ")
+    let hover = selectedCandidates.map { candidate in
+        let row = candidate.metric
+        let title = row.metric.label + (row.metric.scopeLabel.map { " · " + $0 } ?? "")
+        let percent = row.metric.usedPercent.map { String(format: "%.2f%%", $0) } ?? "usage unknown"
+        let name = row.providerID == "budget" ? "Shared budget, This month" : "\(providerName(row.providerID)), \(row.accountLabel), \(title)"
+        let reset = resetLabel(row.metric, expired: false, now: wallNow, minutePrecision: true)
+        let cached = candidate.nominalDeadline.map { monotonicNow >= $0 } ?? false
+        let line = "\(name), \(percent), \(reset)" + (cached ? ", cached" : "")
+        return line.split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+    let notices = labels.dropFirst(chosen.count).joined(separator: "; ")
+    let tooltip = (notices.isEmpty ? hover : hover + [notices]).joined(separator: "\n")
     return PresentationState(revision: display.revision, count: count, profiles: rows,
                              selected: chosen, providerWarning: warning, unavailableProviders: unavailable,
                              signInProviders: Set(unavailable.filter { id in rows.contains { $0.profile.providerID == id && $0.health == .unauthenticated } }),
-                             accessibilitySummary: labels.joined(separator: "; "))
+                             accessibilitySummary: summary, statusTooltip: tooltip,
+                             resetElapsedFractions: chosen.map { resetElapsedFraction($0, now: wallNow) })
 }
 
 private actor LookupCapacity {

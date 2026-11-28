@@ -117,6 +117,7 @@ private struct FrozenDemoClock: MonitorClock {
     }
     var count = 3 { didSet { needsDisplay = true } }
     var selected: [RankedMetric] = [] { didSet { needsDisplay = true } }
+    var resetElapsedFractions: [Double?] = []
     /// Providers that are configured but not healthy; the first empty slots carry their codes.
     var unavailableProviders: [ProviderID] = [] { didSet { needsDisplay = true } }
     /// Subset of `unavailableProviders` whose marker shows the authentication glyph.
@@ -155,6 +156,10 @@ private struct FrozenDemoClock: MonitorClock {
     static func glyphRects(in slot: NSRect) -> (provider: NSRect, code: NSRect) {
         (NSRect(x: slot.minX, y: slot.midY, width: slot.width, height: slot.height / 2),
          NSRect(x: slot.minX, y: slot.minY, width: slot.width, height: slot.height / 2))
+    }
+    static func resetTickRect(in bar: NSRect, elapsedFraction: Double) -> NSRect {
+        let center = bar.minY + 1.5 + (bar.height - 3) * CGFloat(elapsedFraction)
+        return NSRect(x: bar.minX - 2.5, y: center - 0.65, width: 3, height: 1.3)
     }
     /// The usual provider font, or for a code wider than `width` (say "WW") the largest smaller size that fits.
     static func providerFont(_ text: String, width: CGFloat) -> NSFont {
@@ -297,6 +302,10 @@ private struct FrozenDemoClock: MonitorClock {
             }
             switch Self.layout {
             case .beside:
+                if resetElapsedFractions.indices.contains(index), let elapsed = resetElapsedFractions[index] {
+                    NSColor.labelColor.setFill()
+                    Self.resetTickRect(in: bar, elapsedFraction: elapsed).fill()
+                }
                 drawGlyphs(provider: ranked.providerID, code: code, in: glyphArea, color: .labelColor, allowImage: false)
             case .jar, .logo:
                 // Above the fill line the glyphs sit on the opaque track: light on the dark-mode
@@ -686,7 +695,7 @@ extension UserDefaults: PollingStorage {}
     private func validateBeforeStatusDraw() {
         guard lastDisplay != nil else { return }
         let previous = lastProjection
-        refreshProjection()
+        refreshProjection(duringStatusDraw: true)
         guard let current = lastProjection else { return }
         if previous == nil || previous?.selected != current.selected ||
            previous?.providerWarning != current.providerWarning || previous?.unavailableProviders != current.unavailableProviders ||
@@ -696,7 +705,7 @@ extension UserDefaults: PollingStorage {}
             requestLocalDisplay()
         }
     }
-    private func refreshProjection(rebuild: Bool = false) {
+    private func refreshProjection(rebuild: Bool = false, duringStatusDraw: Bool = false) {
         guard let value = lastDisplay else { return }
         let wall = presentationClock.wallNow(), mono = presentationClock.monotonicNow()
         let before = observations
@@ -719,19 +728,26 @@ extension UserDefaults: PollingStorage {}
         }
         lastProjection = projected
         if rings.selected != projected.selected { rings.selected = projected.selected }
+        if rings.resetElapsedFractions != projected.resetElapsedFractions {
+            rings.resetElapsedFractions = projected.resetElapsedFractions
+            if !duringStatusDraw && RingView.layout == .beside { rings.needsDisplay = true }
+        }
         if rings.unavailableProviders != projected.unavailableProviders { rings.unavailableProviders = projected.unavailableProviders }
         if rings.signInProviders != projected.signInProviders { rings.signInProviders = projected.signInProviders }
         if item.button?.accessibilityLabel() != projected.accessibilitySummary {
             item.button?.setAccessibilityLabel(projected.accessibilitySummary)
         }
-        if item.button?.toolTip != projected.accessibilitySummary {
-            item.button?.toolTip = projected.accessibilitySummary
-            rings.toolTip = projected.accessibilitySummary
+        if item.button?.toolTip != projected.statusTooltip {
+            item.button?.toolTip = projected.statusTooltip
+            rings.toolTip = projected.statusTooltip
         }
-        if popover.isShown && (rebuild || !sameDropdownRows(lastDropdownRows, projected.profiles)) {
-            dropdownModel.now = wall
-            updateDropdown(projected.profiles)
-            lastDropdownRows = projected.profiles
+        if popover.isShown {
+            let rowsChanged = rebuild || !sameDropdownRows(lastDropdownRows, projected.profiles)
+            if (rowsChanged || !duringStatusDraw) && dropdownModel.now != wall { dropdownModel.now = wall }
+            if rowsChanged {
+                updateDropdown(projected.profiles)
+                lastDropdownRows = projected.profiles
+            }
         } else { pushStatuses(projected.profiles) }
     }
     private func armBudgetRefresh(_ budget: SharedBudgetState?, wall: Date, mono: TimeInterval) {

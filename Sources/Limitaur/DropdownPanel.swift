@@ -170,24 +170,7 @@ private struct BudgetCard: View {
                 StatusChip(label: "Your budget", color: .gray)
             }
             let metric = UsageMetric(id: "spend:shared", label: "This month", usedPercent: budget.usedPercent, resetsAt: budget.resetsAt)
-            let reset = resetLabel(metric, expired: now >= budget.resetsAt, now: now)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(metric.label).font(.system(size: 12)).lineLimit(1).layoutPriority(1)
-                    Spacer(minLength: 8)
-                    Text(reset).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
-                        .help(absoluteDateText(budget.resetsAt))
-                    Text(percentText(budget.usedPercent))
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(severityColor(budget.usedPercent))
-                        .help(exactPercentText(budget.usedPercent))
-                        .padding(.leading, 8)
-                        .layoutPriority(2)
-                }
-                UsageBar(percent: budget.usedPercent)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Shared budget this month, \(percentText(budget.usedPercent)), \(reset)")
+            QuotaMetricRow(metric: metric, title: metric.label, now: now, accessibilityTitle: "Shared budget this month")
             if let warning = budget.warning {
                 Label(warning, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(.orange)
             } else if let total = budget.total, let amount = budget.config.amount {
@@ -286,25 +269,8 @@ private struct AccountCard: View {
                 }
             }
         } else {
-            let reset = resetLabel(metric, expired: row.expirations.metrics.contains(metric.id), now: now)
-            let stale = row.health == .stale
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(metricTitle(metric)).font(.system(size: 12)).lineLimit(1).layoutPriority(1)
-                    Spacer(minLength: 8)
-                    Text(reset).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
-                        .help(absoluteDateText(metric.resetsAt))
-                    Text(percentText(metric.usedPercent))
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(stale ? Color.secondary : severityColor(metric.usedPercent))
-                        .help(exactPercentText(metric.usedPercent))
-                        .padding(.leading, 8)
-                        .layoutPriority(2)
-                }
-                UsageBar(percent: metric.usedPercent, stale: stale)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(metricTitle(metric)), \(percentText(metric.usedPercent)), \(reset)")
+            QuotaMetricRow(metric: metric, title: metricTitle(metric), now: now,
+                           expired: row.expirations.metrics.contains(metric.id), stale: row.health == .stale)
         }
     }
 

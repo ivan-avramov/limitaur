@@ -139,6 +139,10 @@ public func displayableResetDate(_ date: Date) -> Date? {
 }
 
 public func resetCountdownText(resetAt date: Date, now: Date) -> String {
+    resetCountdownText(resetAt: date, now: now, minutePrecision: false)
+}
+
+private func resetCountdownText(resetAt date: Date, now: Date, minutePrecision: Bool) -> String {
     guard displayableResetDate(date) != nil, now.timeIntervalSince1970.isFinite else {
         return "reset time unavailable"
     }
@@ -146,11 +150,44 @@ public func resetCountdownText(resetAt date: Date, now: Date) -> String {
     guard seconds.isFinite else { return "reset time unavailable" }
     if seconds <= 0 { return "reset due" }
     if seconds < 3600 { return "in \(Int(ceil(seconds / 60)))m" }
+    if minutePrecision, seconds < 86_400 {
+        let minutes = Int(ceil(seconds / 60))
+        if minutes == 1440 { return "in 1d" }
+        let hours = "in \(minutes / 60)h", rest = minutes % 60
+        return rest == 0 ? hours : hours + " \(rest)m"
+    }
     guard seconds / 3600 < Double(Int.max) else { return "reset time unavailable" }
     let hours = Int(ceil(seconds / 3600))
     if hours < 24 { return "in \(hours)h" }
     let days = hours / 24, rest = hours % 24
     return rest == 0 ? "in \(days)d" : "in \(days)d \(rest)h"
+}
+
+public func resetLabel(_ metric: UsageMetric, expired: Bool, now: Date, minutePrecision: Bool = false) -> String {
+    if expired { return "reset due" }
+    guard let reset = metric.resetsAt else { return "reset unknown" }
+    let text = resetCountdownText(resetAt: reset, now: now, minutePrecision: minutePrecision)
+    return text == "reset due" || text == "reset time unavailable" ? text : "resets " + text
+}
+
+func resetElapsedFraction(_ ranked: RankedMetric, now: Date) -> Double? {
+    let metric = ranked.metric
+    guard metric.conflictingObservations == nil, validatedPercent(metric.usedPercent) != nil,
+          let reset = metric.resetsAt.flatMap(displayableResetDate),
+          let duration = metric.windowDuration ?? claudeWindowDuration(ranked),
+          duration.isFinite, duration > 0 else { return nil }
+    let remaining = reset.timeIntervalSince(now)
+    guard remaining > 0, remaining <= duration else { return nil }
+    return 1 - remaining / duration
+}
+
+private func claudeWindowDuration(_ ranked: RankedMetric) -> TimeInterval? {
+    guard ranked.providerID == "claude" else { return nil }
+    let kind = ranked.metric.id.prefix { $0 != ":" }
+    if ["weekly", "weekly_all", "weekly_scoped", "seven_day"].contains(kind) ||
+        (kind.hasPrefix("seven_day_") && kind.count > "seven_day_".count) { return 7 * 86_400 }
+    if kind == "five_hour" || (kind.hasPrefix("five_hour_") && kind.count > "five_hour_".count) { return 5 * 3600 }
+    return nil
 }
 
 /// Nominal UI cadence: 45 s plus bounded jitter, above the scheduler's 30-second

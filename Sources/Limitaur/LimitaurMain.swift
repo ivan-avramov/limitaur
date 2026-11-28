@@ -153,6 +153,7 @@ private func checkLive() {
                                             observations: &observed)
             let bars = RingView(frame: NSRect(x: 0, y: 0, width: RingView.statusWidth(for: count), height: 24))
             bars.count = count; bars.selected = projection.selected
+            bars.resetElapsedFractions = projection.resetElapsedFractions
             try png(bars, path: directory + "/bars-\(count)-\(theme).png", appearance: appearance)
             if count == 3 {
                 let current = RingView.layout
@@ -162,6 +163,7 @@ private func checkLive() {
                     for (backdrop, white) in [("plain", theme == "light" ? 0.93 : 0.13), ("highlighted", theme == "light" ? 0.72 : 0.5)] {
                         let preview = RingView(frame: NSRect(x: 0, y: 0, width: RingView.statusWidth(for: 3), height: 24))
                         preview.count = 3; preview.selected = projection.selected
+                        preview.resetElapsedFractions = projection.resetElapsedFractions
                         let container = NSView(frame: preview.frame)
                         container.wantsLayer = true
                         container.layer?.backgroundColor = NSColor(calibratedWhite: white, alpha: 1).cgColor

@@ -36,13 +36,6 @@ func amountText(_ amount: Decimal, currency: String, locale: Locale = .current) 
     return formatter.string(from: amount as NSDecimalNumber) ?? "\(amount) \(currency)"
 }
 
-func resetLabel(_ metric: UsageMetric, expired: Bool, now: Date) -> String {
-    if expired { return "reset due" }
-    guard let reset = metric.resetsAt else { return "reset unknown" }
-    let text = resetCountdownText(resetAt: reset, now: now)
-    return text == "reset due" || text == "reset time unavailable" ? text : "resets " + text
-}
-
 /// Warning text: system yellow in dark appearance, a darker amber that stays legible in light appearance.
 let warningTextColor = Color(nsColor: NSColor(name: nil) { appearance in
     appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -115,6 +108,48 @@ struct UsageBar: View {
         case .critical: .red
         case .normal, .unknown: Color.primary.opacity(0.65)
         }
+    }
+}
+
+struct QuotaMetricRow: View {
+    let metric: UsageMetric
+    let title: String
+    let now: Date
+    var expired = false
+    var stale = false
+    var accessibilityTitle: String? = nil
+
+    var body: some View {
+        let reset = resetLabel(metric, expired: expired, now: now, minutePrecision: true)
+        let absolute = absoluteDateText(metric.resetsAt)
+        let numberFont = Font.system(size: 12, weight: .semibold).monospacedDigit()
+        let countdown = Text(reset).font(numberFont).foregroundStyle(.primary).fixedSize().help(absolute)
+        let percent = Text(percentText(metric.usedPercent)).font(numberFont).fixedSize()
+            .foregroundStyle(stale ? Color.secondary : severityColor(metric.usedPercent))
+            .help(exactPercentText(metric.usedPercent))
+        let name = Text(title).font(.system(size: 12))
+        VStack(alignment: .leading, spacing: 5) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    name.fixedSize()
+                    Spacer(minLength: 0)
+                    countdown
+                    percent
+                }
+                VStack(alignment: .trailing, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        name.fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        percent
+                    }
+                    countdown
+                }
+            }
+            UsageBar(percent: metric.usedPercent, stale: stale)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(accessibilityTitle ?? title), \(percentText(metric.usedPercent)), \(reset)" +
+                            (absolute.isEmpty ? "" : ", " + absolute))
     }
 }
 
