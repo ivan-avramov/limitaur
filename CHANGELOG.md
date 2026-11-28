@@ -4,6 +4,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+
+## [1.0.0] - 2026-11-28
+
 ### Added
 - A short tick on the left edge of each eligible menu-bar track shows how much of the quota window has elapsed. The tick rises toward reset while the fill shows usage.
 - Hover over the menu-bar indicators to see the time until each displayed window resets, in the same order as the bars.
