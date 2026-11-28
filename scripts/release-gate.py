@@ -6,8 +6,8 @@ package unless HEAD has a complete, passing record from a clean tree.
 
 The UI pass takes over the mouse and keyboard for a few minutes. It quits any running Limitaur,
 backs up and restores the app's preferences, and relaunches a previously running bundle.
-One-time setup: Accessibility and Screen Recording for the terminal; Claude and Cursor enabled and
-signed in (Keychain reads go through /usr/bin/security, so rebuilds do not prompt again).
+One-time setup: Accessibility and Screen Recording for the terminal, and Claude enabled and signed in.
+Cursor must be signed in if enabled. The Claude/Cursor shared-budget exercise requires both providers.
 """
 import argparse
 import datetime
@@ -41,6 +41,7 @@ class GateBlocked(GateFailure):
 PENDING = ROOT / '.build' / 'release-gate' / 'prefs-backup.plist'
 PENDING_ABSENT = ROOT / '.build' / 'release-gate' / 'prefs-backup.absent'
 RATE_LIMIT_WAIT = 300   # seconds the gate waits for a provider's Retry-After before stopping as blocked
+COUNTDOWN = r', \d+(?:\.\d+)?%, resets in \d+[mhd](?: \d+[mh])?(?=,|$)'
 
 
 def sh(*args, check=True, timeout=None, **kw):
@@ -207,13 +208,35 @@ def slots(nodes):
         if part.startswith('unavailable slot'):
             out.append((None, None))
             continue
-        m = re.search(r'([\d.]+) percent', part)
-        out.append((part.split(',')[0].strip(), float(m.group(1)) if m else None))
+        m = re.search(r', (?:([\d.]+) percent|unknown), reset .+, (?:fresh|cached)$', part)
+        if m:
+            out.append((part.split(',')[0].strip(), float(m.group(1)) if m.group(1) else None))
     return out
 
 
 def popover(nodes):
     return next((n for n in nodes if n.get('role') == 'AXPopover'), None)
+
+
+def account_cards(nodes):
+    panel = popover(nodes)
+    if panel is None:
+        return {}
+    cards, card = {}, None
+    for n in within(nodes, panel):
+        role = n.get('role')
+        if role not in ('AXStaticText', 'AXUnknown'):
+            continue
+        text = n.get('value') or n.get('desc')
+        if not text:
+            continue
+        name = text.split(' · ', 1)[0]
+        if role == 'AXStaticText' and name in ('Claude', 'Codex', 'Cursor'):
+            card = []
+            cards.setdefault(name, []).append(card)
+        elif card is not None:
+            card.append(text)
+    return cards
 
 
 def settings_window(nodes):
@@ -242,13 +265,26 @@ def prefs():
 
 def profiles():
     raw = prefs().get('profiles')
-    return json.loads(raw) if raw else []
+    if raw is not None:
+        return json.loads(raw)
+    # Match a fresh app's implicit main profiles before Settings first saves them.
+    return [{'id': p + '-default', 'providerID': {'rawValue': p}, 'enabled': True} for p in ('codex', 'claude')]
 
 
 class UIPass:
-    def __init__(self, ui, record):
+    def __init__(self, ui, record, cursor_enabled):
         self.ui, self.record = ui, record
         self.checks = record['ui'] = []
+        self.cursor_enabled = cursor_enabled
+        self.providers = ('Claude', 'Cursor') if cursor_enabled else ('Claude',)
+        self.prefilled = False
+        record['ui_required_live_providers'] = list(self.providers)
+        if not cursor_enabled:
+            record['ui_skipped'] = [
+                {'name': name, 'reason': 'No enabled Cursor profile'}
+                for name in ('Cursor menu bar, healthy card and refresh', 'Claude and Cursor spend rows',
+                             'Claude/Cursor shared-budget settings, dropdown total and indicator arithmetic')
+            ]
 
     def check(self, name, ok, detail=''):
         self.checks.append({'name': name, 'ok': bool(ok), 'detail': detail})
@@ -316,23 +352,41 @@ class UIPass:
 
     def checks_in_order(self):
         ui = self.ui
-        nodes = ui.wait('Claude and Cursor bars to be fresh', lambda: (
-            n := ui.tree()) and {'claude', 'cursor'} <= {p for p, v in slots(n) if v is not None} and n, timeout=120)
+
+        def live_bars():
+            n = ui.tree()
+            ranked = {p for p, v in slots(n) if v is not None}
+            if self.cursor_enabled:
+                return {'claude', 'cursor'} <= ranked and n
+            return ranked & {'claude', 'codex'} and n
+
+        nodes = ui.wait('live quota bars', live_bars, timeout=120)
         item = status_item(nodes)
         ui.shot('menubar-budget-off', rect=[item['frame'][0] - 4, 0, item['frame'][2] + 8, 30])
-        self.check('menu bar shows Claude and Cursor', [p for p, _ in slots(nodes)] and 'budget' not in dict(slots(nodes)),
-                   str(slots(nodes)))
+        self.check('menu bar shows quota bars with shared budget off', 'budget' not in dict(slots(nodes)), str(slots(nodes)))
+        self.check('selected quota tooltip shows a relative reset',
+                   any(re.search(COUNTDOWN, line) for line in item.get('help', '').splitlines()))
 
-        nodes = self.wait_out_rate_limits()
-        pop = within(nodes, popover(nodes))
-        texts = [n.get('value', '') for n in pop if n.get('role') == 'AXStaticText']
-        descs = [n.get('desc', '') for n in pop if n.get('role') == 'AXUnknown']
-        for provider in ('Claude', 'Cursor'):
-            self.check(f'{provider} card', any(t == provider or t.startswith(provider + ' · ') for t in texts))
-        self.check('cards Healthy', descs.count('Healthy') >= 2, str([d for d in descs if ',' not in d]))
-        self.check('Monthly spend metrics', sum(d.startswith('Monthly spend') for d in descs) >= 2)
-        self.check('spend rows', sum(x.startswith('Spent this cycle') for x in texts) >= 2
-                   and sum(x.startswith('Spend limit') for x in texts) >= 2)
+        self.wait_out_rate_limits()
+
+        def healthy_claude():
+            cards = account_cards(ui.tree())
+            return cards if any('Healthy' in card for card in cards.get('Claude', [])) else None
+
+        cards = ui.wait('live healthy Claude card', healthy_claude, timeout=120)
+        self.check('Claude card is Healthy', any('Healthy' in card for card in cards['Claude']))
+        self.check('Claude quota row shows a relative and absolute reset',
+                   any(re.search(COUNTDOWN + r', .+', row) for card in cards['Claude']
+                       for row in card if 'Healthy' in card))
+        if self.cursor_enabled:
+            self.check('Cursor cards are Healthy', cards.get('Cursor') and all('Healthy' in card for card in cards['Cursor']))
+            for provider in self.providers:
+                rows = [row for card in cards[provider] for row in card]
+                self.check(f'{provider} monthly spend metric and amount rows',
+                           all(any(row.startswith(prefix) for row in rows)
+                               for prefix in ('Monthly spend', 'Spent this cycle', 'Spend limit')))
+        else:
+            self.check('Cursor has no live bar or dropdown card', 'cursor' not in dict(slots(nodes)) and 'Cursor' not in cards)
         self.popover_shot('dropdown-budget-off')
 
         self.refresh_shortcut()
@@ -342,12 +396,18 @@ class UIPass:
         self.check('⌘, opens Settings on General', window.get('title') == 'General', repr(window.get('title')))
         general_size = window['frame'][2:]
         self.activate(window)
-        self.budget()
+        if self.cursor_enabled:
+            self.budget()
         self.indicators()
         providers = self.tab('Providers')
         self.check('Settings resizes per tab', providers['frame'][3] != general_size[1],
                    f"{general_size[1]} -> {providers['frame'][3]}")
         _, inside = self.window_nodes()
+        for name, expected in (('Claude', True), ('Cursor', self.cursor_enabled)):
+            switch = next((n for n in inside if n.get('role') in ('AXCheckBox', 'AXSwitch')
+                           and label(n).endswith(f'{name} enabled')), {})
+            self.check(f'{name} Settings switch is {"on" if expected else "off"}',
+                       switch.get('value') in ((1, '1') if expected else (0, '0')))
         resets = labelled(inside, 'Spend resets', 'AXPopUpButton')
         self.check('Claude Spend resets defaults to 1st', resets.get('value') == '1st', repr(resets.get('value')))
         self.settings_shot('settings-providers')
@@ -403,7 +463,8 @@ class UIPass:
             return {p: sum(v.values()) for p, v in data.items() if isinstance(v, dict)}
         # A provider inside a Retry-After window must not be fetched (throttle respected); the others must be.
         limited = {name.lower() for name in self.rate_limits()[0]}
-        expected = [p for p in ('claude', 'cursor') if p not in limited]
+        providers = [name.lower() for name in self.providers]
+        expected = [p for p in providers if p not in limited]
         if not expected:
             raise GateBlocked('every provider is rate limited; rerun later')
         before = self.ui.wait('statistics file', counts, timeout=30)
@@ -426,9 +487,9 @@ class UIPass:
         if limited and after:
             self.check('⌘R respects a rate limit', all(after.get(p, 0) == before.get(p, 0) for p in limited),
                        ', '.join(sorted(limited)))
-        shown = {p: after.get(p) for p in ('claude', 'cursor')} if after else after
-        self.check('⌘R refreshes Claude and Cursor', after and advanced(),
-                   f"{ {p: before.get(p) for p in ('claude', 'cursor')} } -> {shown}{note}")
+        shown = {p: after.get(p) for p in providers} if after else after
+        self.check(f'⌘R refreshes {" and ".join(self.providers)}', after and advanced(),
+                   f"{ {p: before.get(p) for p in providers} } -> {shown}{note}")
 
     def budget(self):
         window, inside = self.window_nodes()
@@ -480,7 +541,7 @@ class UIPass:
             nodes = self.ui.wait(f'{count} slots', lambda: (n := self.ui.tree()) and len(slots(n)) == count and n)
             shown = slots(nodes)
             known = [p for p, _ in shown if p]
-            self.check(f'{count} indicator(s)', len(shown) == count and known == known[:3] and
+            self.check(f'{count} indicator(s)', len(shown) == count and known and
                        all(p is None for p, _ in shown[len(known):]), str([p or '·' for p, _ in shown]))
             values = dict(shown)
             if count == 3 and self.prefilled:
@@ -488,6 +549,7 @@ class UIPass:
                 self.check('SB percent is the sum of member percents',
                            None not in parts and abs(parts[0] - parts[1] - parts[2]) < 0.03, str(shown))
             item = status_item(nodes)
+            self.check(f'{count} indicator width', abs(item['frame'][2] - (24 * count + 5)) < 2, str(item['frame'][2]))
             self.ui.shot(f'menubar-{count}', rect=[item['frame'][0] - 4, 0, item['frame'][2] + 8, 30])
 
     def codex(self):
@@ -529,7 +591,9 @@ class UIPass:
                                                                    and p['label'] == 'Gate label'), None), timeout=5)
             self.check('Return commits the label', committed == 'Gate label')
         finally:
-            remove = next((n for n in self.codex() if n.get('role') == 'AXButton' and label(n).startswith('Remove ')), None)
+            current = next((p for p in profiles() if p['id'] == new['id']), None)
+            remove = next((n for n in self.codex() if current and n.get('role') == 'AXButton'
+                           and label(n).endswith(f"Remove {current['label']}")), None)
             if remove:
                 self.ui.press(remove)
             try:   # a failure here must not hide the original one; preferences are restored afterwards anyway
@@ -552,37 +616,42 @@ class UIPass:
         return expanded
 
     def provider_codes(self):
-        """P42: edit Claude's code in Settings; the menu bar, the stored value and the badge follow."""
+        """Edit a visible provider's code and verify the menu bar, the stored value and the badge."""
         ui = self.ui
         self.tab('Providers')
-        def claude_glyph(name):
+        visible = {p for p, percent in slots(ui.tree()) if percent is not None}
+        provider = 'claude' if self.cursor_enabled or 'claude' in visible else 'codex'
+        title = provider.title()
+        badge = f'Edit code for {title}'
+
+        def glyph(name):
             nodes = ui.tree()
             shown = [p for p, _ in slots(nodes)]
-            if 'claude' not in shown:
-                raise GateFailure(f'Claude is not in the menu bar: {shown}')
+            if provider not in shown:
+                raise GateFailure(f'{title} is not in the menu bar: {shown}')
             x, y, w, h = status_item(nodes)['frame']
-            left = x + 4 + shown.index('claude') * 24 + 6
+            left = x + 4 + shown.index(provider) * 24 + 6
             path = ui.shots / f'{name}.bmp'
             sh('screencapture', '-x', '-t', 'bmp', '-R', f'{left},{y + h / 2 - 9},13,9', str(path), check=False)
             return path.read_bytes()
         def editor():
             _, inside = self.window_nodes()
-            return next((n for n in inside if n.get('role') == 'AXTextField' and label(n).endswith('Code for Claude')), None)
+            return next((n for n in inside if n.get('role') == 'AXTextField' and label(n).endswith(f'Code for {title}')), None)
         def open_editor():
             _, inside = self.window_nodes()
-            ui.press(first(inside, 'Claude code badge', role='AXButton', label='Edit code for Claude'))
+            ui.press(first(inside, f'{title} code badge', role='AXButton', label=badge))
             return ui.wait('code field', editor, timeout=5)
         def stored():
             return dict(prefs().get('providerCodes') or {})
         def badge_pixels(name):
             _, inside = self.window_nodes()
-            x, y, w, h = first(inside, 'Claude code badge', role='AXButton', label='Edit code for Claude')['frame']
+            x, y, w, h = first(inside, f'{title} code badge', role='AXButton', label=badge)['frame']
             path = ui.shots / f'{name}.bmp'
             sh('screencapture', '-x', '-t', 'bmp', '-R', f'{x},{y},{w},{h}', str(path), check=False)
             return path.read_bytes()
-        before = claude_glyph('code-claude-default')
+        before = glyph(f'code-{provider}-default')
         self.activate(self.settings())
-        badge_before = badge_pixels('badge-claude-default')
+        badge_before = badge_pixels(f'badge-{provider}-default')
 
         open_editor()
         ui.keystroke('a', command=True); ui.keystroke('CU'); ui.keycode(36)
@@ -597,11 +666,11 @@ class UIPass:
 
         open_editor()
         ui.keystroke('a', command=True); ui.keystroke('an'); ui.keycode(36)
-        self.ui.wait('stored code', lambda: stored() == {'claude': 'AN'}, timeout=5)
-        self.check('code saved uppercased and stored', stored() == {'claude': 'AN'}, str(stored()))
+        self.ui.wait('stored code', lambda: stored() == {provider: 'AN'}, timeout=5)
+        self.check('code saved uppercased and stored', stored() == {provider: 'AN'}, str(stored()))
         time.sleep(0.6)
-        self.check('Settings badge shows the new code', badge_pixels('badge-claude-AN') != badge_before)
-        changed = claude_glyph('code-claude-AN')
+        self.check('Settings badge shows the new code', badge_pixels(f'badge-{provider}-AN') != badge_before)
+        changed = glyph(f'code-{provider}-AN')
         self.check('menu bar draws the new code', changed != before)
         self.settings_shot('settings-code-AN')
         nodes = self.open_popover()
@@ -615,7 +684,7 @@ class UIPass:
         close = first(within(ui.tree(), settings_window(ui.tree())), 'close button', subrole='AXCloseButton')
         ui.press(close)
         ui.wait('close', lambda: not settings_window(ui.tree()), timeout=5)
-        self.check('closing Settings commits the draft', stored() == {'claude': 'ZQ'}, str(stored()))
+        self.check('closing Settings commits the draft', stored() == {provider: 'ZQ'}, str(stored()))
         window = self.open_settings()
         self.tab('Providers')
         self.check('reopened Settings shows badges, not the field', editor() is None)
@@ -624,7 +693,7 @@ class UIPass:
         ui.keystroke('a', command=True); ui.keycode(51); ui.keycode(36)
         self.ui.wait('reset', lambda: stored() == {}, timeout=5)
         time.sleep(0.6)
-        self.check('clearing restores the default everywhere', stored() == {} and claude_glyph('code-claude-reset') == before)
+        self.check('clearing restores the default everywhere', stored() == {} and glyph(f'code-{provider}-reset') == before)
 
     def close_and_position(self):
         window = self.settings()
@@ -700,8 +769,8 @@ def ui_pass(record, out, helper_source):
         for pid, _ in previous:
             stop(pid)
         enabled = {(p.get('providerID') or {}).get('rawValue') for p in profiles() if p.get('enabled', True)}
-        if not {'claude', 'cursor'} <= enabled:
-            raise GateFailure('enable Claude and Cursor in Settings before running the gate')
+        if 'claude' not in enabled:
+            raise GateFailure('enable Claude in Settings before running the gate')
         for key in RESET_KEYS:
             sh('defaults', 'delete', DOMAIN, key, check=False)
         sh('defaults', 'write', DOMAIN, 'indicatorCount', '-int', '2')
@@ -710,7 +779,7 @@ def ui_pass(record, out, helper_source):
                                  stdout=(out / 'logs' / 'app.log').open('w'), stderr=subprocess.STDOUT)
         ui = UI(helper, child.pid, out / 'shots')
         ui.wait('status item', lambda: status_item(ui.tree()), timeout=30)
-        UIPass(ui, record).run()
+        UIPass(ui, record, 'cursor' in enabled).run()
     finally:
         if child:
             stop(child.pid)
