@@ -41,7 +41,11 @@ class GateBlocked(GateFailure):
 PENDING = ROOT / '.build' / 'release-gate' / 'prefs-backup.plist'
 PENDING_ABSENT = ROOT / '.build' / 'release-gate' / 'prefs-backup.absent'
 RATE_LIMIT_WAIT = 300   # seconds the gate waits for a provider's Retry-After before stopping as blocked
-COUNTDOWN = r', \d+(?:\.\d+)?%, resets in \d+[mhd](?: \d+[mh])?(?=,|$)'
+COUNTDOWN = re.compile(r'resets in (?:\d+m|\d+h(?: \d+m)?|\d+d(?: \d+h)?)')
+SELECTED_QUOTA = re.compile(r'(claude|codex|cursor), (.+), (\d+(?:\.\d+)?) percent, reset (.+), (?:fresh|cached)',
+                            re.DOTALL)
+QUOTA_ROW = re.compile(r'(?P<title>.+), (?P<percent><?\d+(?:\.\d+)?%|—|usage unknown), (?P<reset>[^,]+)(?:, (?P<extra>.+))?',
+                       re.DOTALL)
 
 
 def sh(*args, check=True, timeout=None, **kw):
@@ -219,6 +223,7 @@ def popover(nodes):
 
 
 def account_cards(nodes):
+    """Provider -> cards with the optional account label and the card's AX text."""
     panel = popover(nodes)
     if panel is None:
         return {}
@@ -227,16 +232,36 @@ def account_cards(nodes):
         role = n.get('role')
         if role not in ('AXStaticText', 'AXUnknown'):
             continue
-        text = n.get('value') or n.get('desc')
-        if not text:
+        text = n.get('value') or n.get('desc') or n.get('title')
+        if not isinstance(text, str) or not text:
             continue
         name = text.split(' · ', 1)[0]
         if role == 'AXStaticText' and name in ('Claude', 'Codex', 'Cursor'):
             card = []
-            cards.setdefault(name, []).append(card)
+            _, _, account = text.partition(' · ')
+            cards.setdefault(name, []).append((account or None, card))
         elif card is not None:
             card.append(text)
     return cards
+
+
+def panel_reset(match):
+    """An exposed quota row has a countdown and a date, or explicit unknown with no date."""
+    if match:
+        reset, date = match['reset'], match['extra']
+        if (date and COUNTDOWN.fullmatch(reset)) or (reset == 'reset unknown' and date is None):
+            return reset
+
+
+def tooltip_percent_matches(rendered, summary):
+    if rendered == '<1%':
+        return float(summary) < 1
+    return rendered.endswith('%') and float(rendered[:-1]) == float(summary)
+
+
+def tooltip_text(value):
+    """The app folds newlines in account and metric titles before showing the tooltip."""
+    return ' '.join(filter(None, value.splitlines()))
 
 
 def settings_window(nodes):
@@ -268,7 +293,14 @@ def profiles():
     if raw is not None:
         return json.loads(raw)
     # Match a fresh app's implicit main profiles before Settings first saves them.
-    return [{'id': p + '-default', 'providerID': {'rawValue': p}, 'enabled': True} for p in ('codex', 'claude')]
+    return [{'id': p + '-default', 'providerID': {'rawValue': p}, 'label': 'Default', 'enabled': True}
+            for p in ('codex', 'claude')]
+
+
+def main_profile_enabled(accounts, provider):
+    matches = [p for p in accounts if (p.get('providerID') or {}).get('rawValue') == provider]
+    main = next((p for p in matches if p.get('id') == provider + '-default'), next(iter(matches), {}))
+    return main.get('enabled', True) if main else False
 
 
 class UIPass:
@@ -353,35 +385,36 @@ class UIPass:
     def checks_in_order(self):
         ui = self.ui
 
-        def live_bars():
-            n = ui.tree()
-            ranked = {p for p, v in slots(n) if v is not None}
+        def live_bars(nodes):
+            ranked = {p for p, v in slots(nodes) if v is not None}
             if self.cursor_enabled:
-                return {'claude', 'cursor'} <= ranked and n
-            return ranked & {'claude', 'codex'} and n
+                return {'claude', 'cursor'} <= ranked and nodes
+            return ranked & {'claude', 'codex'} and nodes
 
-        nodes = ui.wait('live quota bars', live_bars, timeout=120)
+        nodes = ui.wait('live quota bars', lambda: live_bars(ui.tree()), timeout=120)
         item = status_item(nodes)
         ui.shot('menubar-budget-off', rect=[item['frame'][0] - 4, 0, item['frame'][2] + 8, 30])
         self.check('menu bar shows quota bars with shared budget off', 'budget' not in dict(slots(nodes)), str(slots(nodes)))
-        self.check('selected quota tooltip shows a relative reset',
-                   any(re.search(COUNTDOWN, line) for line in item.get('help', '').splitlines()))
-
         self.wait_out_rate_limits()
 
         def healthy_claude():
-            cards = account_cards(ui.tree())
-            return cards if any('Healthy' in card for card in cards.get('Claude', [])) else None
+            nodes = ui.tree()
+            cards = account_cards(nodes)
+            if live_bars(nodes) and any('Healthy' in card for _, card in cards.get('Claude', [])):
+                return nodes, cards
 
-        cards = ui.wait('live healthy Claude card', healthy_claude, timeout=120)
-        self.check('Claude card is Healthy', any('Healthy' in card for card in cards['Claude']))
-        self.check('Claude quota row shows a relative and absolute reset',
-                   any(re.search(COUNTDOWN + r', .+', row) for card in cards['Claude']
-                       for row in card if 'Healthy' in card))
+        nodes, cards = ui.wait('live quota bars and healthy Claude card', healthy_claude, timeout=120)
+        accounts = profiles()
+        self.check('Claude card is Healthy', any('Healthy' in card for _, card in cards['Claude']))
+        self.check_quota_resets(nodes, cards, accounts)
+        self.check('healthy Claude quota row shows a countdown with a date or an unknown reset',
+                   any(panel_reset(QUOTA_ROW.fullmatch(row))
+                       for _, card in cards['Claude'] if 'Healthy' in card for row in card))
         if self.cursor_enabled:
-            self.check('Cursor cards are Healthy', cards.get('Cursor') and all('Healthy' in card for card in cards['Cursor']))
+            self.check('Cursor cards are Healthy',
+                       cards.get('Cursor') and all('Healthy' in card for _, card in cards['Cursor']))
             for provider in self.providers:
-                rows = [row for card in cards[provider] for row in card]
+                rows = [row for _, card in cards[provider] for row in card]
                 self.check(f'{provider} monthly spend metric and amount rows',
                            all(any(row.startswith(prefix) for row in rows)
                                for prefix in ('Monthly spend', 'Spent this cycle', 'Spend limit')))
@@ -403,17 +436,55 @@ class UIPass:
         self.check('Settings resizes per tab', providers['frame'][3] != general_size[1],
                    f"{general_size[1]} -> {providers['frame'][3]}")
         _, inside = self.window_nodes()
-        for name, expected in (('Claude', True), ('Cursor', self.cursor_enabled)):
+        for name in ('Claude', 'Cursor'):
+            expected = main_profile_enabled(accounts, name.lower())
             switch = next((n for n in inside if n.get('role') in ('AXCheckBox', 'AXSwitch')
                            and label(n).endswith(f'{name} enabled')), {})
             self.check(f'{name} Settings switch is {"on" if expected else "off"}',
                        switch.get('value') in ((1, '1') if expected else (0, '0')))
-        resets = labelled(inside, 'Spend resets', 'AXPopUpButton')
-        self.check('Claude Spend resets defaults to 1st', resets.get('value') == '1st', repr(resets.get('value')))
+        if main_profile_enabled(accounts, 'claude'):
+            resets = labelled(inside, 'Spend resets', 'AXPopUpButton')
+            self.check('Claude Spend resets defaults to 1st', resets.get('value') == '1st', repr(resets.get('value')))
         self.settings_shot('settings-providers')
         self.label_commit()
         self.provider_codes()
         self.close_and_position()
+
+    def check_quota_resets(self, nodes, cards, accounts):
+        item = status_item(nodes)
+        selected = [m for part in item.get('desc', '').split('; ') if (m := SELECTED_QUOTA.fullmatch(part))]
+        lines = item.get('help', '').splitlines()
+        self.check('status summary identifies the selected quota windows',
+                   selected and len(selected) == sum(percent is not None for _, percent in slots(nodes)))
+        for index, slot in enumerate(selected):
+            provider, identity, percent, date = slot.groups()
+            name = provider.title()
+            described_title = tooltip_text(f'{name}, {identity}')
+            hover = QUOTA_ROW.fullmatch(lines[index]) if index < len(lines) else None
+            self.check(f'{name} slot {index + 1} tooltip identifies the selected window',
+                       hover and (hover['title'] == described_title or hover['title'].startswith(described_title + ' · '))
+                       and tooltip_percent_matches(hover['percent'], percent) and hover['extra'] in (None, 'cached'))
+            expected = 'reset unknown' if date == 'unknown' else 'countdown'
+            reset = hover['reset']
+            self.check(f'{name} slot {index + 1} tooltip shows {expected}',
+                       reset == expected if date == 'unknown' else COUNTDOWN.fullmatch(reset))
+
+            # The dropdown hides the account label when this provider has only one card.
+            labels = [tooltip_text(p['label']) for p in accounts if p.get('enabled', True) and p.get('label')
+                      and (p.get('providerID') or {}).get('rawValue') == provider]
+            provider_cards = cards.get(name, [])
+            panel_rows = []
+            for heading, card in provider_cards:
+                card_labels = [tooltip_text(heading)] if heading is not None else []
+                if heading is None and len(provider_cards) == 1:
+                    card_labels = labels
+                for row in card:
+                    parsed = QUOTA_ROW.fullmatch(tooltip_text(row))
+                    if parsed and any(hover['title'] == f"{name}, {label}, {parsed['title']}" for label in card_labels):
+                        panel_rows.append(parsed)
+            if panel_rows:
+                self.check(f'{name} slot {index + 1} reset agrees with its dropdown row',
+                           any(panel_reset(row) == reset for row in panel_rows))
 
     def rate_limits(self):
         """Provider name -> Retry-After time (or None) for each dropdown card whose chip reads "Rate limited"."""

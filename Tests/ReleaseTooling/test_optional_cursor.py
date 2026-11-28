@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import plistlib
+import re
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -60,8 +61,9 @@ class OptionalCursorTests(unittest.TestCase):
         if key == ',':
             raise SettingsReached()
 
-    def exercise(self, config, bars, cards, missing=None):
-        self.config = [{'providerID': {'rawValue': name}, 'enabled': enabled, 'label': 'Demo'} for name, enabled in config.items()]
+    def exercise(self, config, bars, cards, missing=None, adjust=None):
+        self.config = ([{'id': f'{name}-default', 'providerID': {'rawValue': name}, 'enabled': enabled, 'label': 'Demo'}
+                        for name, enabled in config.items()] if isinstance(config, dict) else config)
         self.cards = cards
         reset = datetime.now().astimezone() + timedelta(days=1)
         absolute = reset.strftime('%A, %B %d, %Y at %I:%M:%S %p %Z')
@@ -84,6 +86,8 @@ class OptionalCursorTests(unittest.TestCase):
             fields.extend(('AXStaticText', 'value', row) for row in ('Spent this cycle: $1.00', 'Spend limit: $10.00'))
             for child, (role, field, value) in enumerate(fields):
                 nodes.append({'role': role, 'path': f'{group}.{child}', field: value})
+        if adjust:
+            adjust(nodes)
         self.ui.tree.return_value = nodes
         gate.ui_pass(self.record, self.out, self.out / 'uihelper.swift')
 
@@ -124,3 +128,79 @@ class OptionalCursorTests(unittest.TestCase):
         for surface in ('hover', 'clicked'):
             with self.subTest(surface=surface), self.assertRaises(gate.GateFailure):
                 self.exercise(dict.fromkeys(providers, True), providers, providers, missing=surface)
+
+    def test_unknown_resets_explicit_on_all_surfaces(self):
+        def unknown(nodes):
+            item = nodes[0]
+            item['desc'] = re.sub(r'reset [^;]+?, fresh', 'reset unknown, fresh', item['desc'])
+            item['help'] = item['help'].replace('resets in 1d', 'reset unknown')
+            for node in nodes[1:]:
+                if 'resets in' in node.get('desc', ''):
+                    node['desc'] = node['desc'].split('resets in')[0] + 'reset unknown'
+
+        with self.assertRaises(SettingsReached):
+            self.exercise({'claude': True}, ['claude'], ['claude'], adjust=unknown)
+
+    def test_known_resets_for_usage_below_half_percent(self):
+        def low_usage(nodes):
+            item = nodes[0]
+            item['desc'] = re.sub(r'\d+\.00 percent', '0.25 percent', item['desc'])
+            item['help'] = re.sub(r'\d+\.00%', '0.25%', item['help'])
+            for node in nodes[1:]:
+                if 'resets in' in node.get('desc', ''):
+                    node['desc'] = re.sub(r'\d+%', '<1%', node['desc'])
+
+        with self.assertRaises(SettingsReached):
+            self.exercise({'claude': True}, ['claude'], ['claude'], adjust=low_usage)
+
+    def test_another_window_cannot_supply_a_missing_countdown(self):
+        providers = ['claude', 'cursor']
+        for surface in ('hover', 'clicked'):
+            def damage_cursor(nodes):
+                if surface == 'hover':
+                    lines = nodes[0]['help'].splitlines()
+                    nodes[0]['help'] = '\n'.join(line.removesuffix(', resets in 1d') if line.startswith('Cursor,')
+                                                 else line for line in lines)
+                else:
+                    for node in nodes:
+                        if node['path'].startswith('1.1.') and 'resets in' in node.get('desc', ''):
+                            node['desc'] = node['desc'].replace(', resets in 1d', '')
+
+            with self.subTest(surface=surface), self.assertRaises(gate.GateFailure):
+                self.exercise(dict.fromkeys(providers, True), providers, providers, adjust=damage_cursor)
+
+    def test_secondary_claude_enables_live_checks_with_main_switch_off(self):
+        config = [{'id': 'claude-default', 'providerID': {'rawValue': 'claude'}, 'enabled': False, 'label': 'Main'},
+                  {'id': 'claude-extra', 'providerID': {'rawValue': 'claude'}, 'enabled': True, 'label': 'Demo'}]
+
+        def settings_fixture(nodes):
+            window = {'role': 'AXWindow', 'subrole': 'AXStandardWindow', 'path': '2',
+                      'frame': [10, 10, 560, 350], 'title': 'General'}
+            group = {'role': 'AXRadioGroup', 'title': 'Indicators', 'path': '2.0'}
+            radios = [{'role': 'AXRadioButton', 'path': f'2.0.{i}'} for i in range(8)]
+            providers = {'role': 'AXButton', 'title': 'Providers', 'path': '2.1'}
+            add = {'role': 'AXButton', 'title': 'Add another account', 'path': '2.2.1'}
+            saved_slots = nodes[0]['desc'].split('; ')
+            def key(text, **kwargs):
+                if text == ',':
+                    nodes.extend([window, group, *radios, providers])
+                else:
+                    self.keystroke(text, **kwargs)
+            def press(node):
+                if node in radios:
+                    count = radios.index(node) + 1
+                    nodes[0]['frame'][2] = 24 * count + 5
+                    nodes[0]['desc'] = '; '.join((saved_slots + ['unavailable slot'] * 8)[:count])
+                elif node is providers:
+                    window.update(title='Providers', frame=[10, 10, 560, 490])
+                    nodes.extend([{'role': 'AXSwitch', 'title': name + ' enabled', 'value': 0, 'path': f'2.{i}'}
+                                  for i, name in enumerate(('Claude', 'Cursor'), 3)])
+                    nodes.extend([{'role': 'AXGroup', 'path': '2.2'},
+                                  {'role': 'AXHeading', 'desc': 'Codex', 'path': '2.2.0'}, add])
+                elif node is add:
+                    raise SettingsReached()
+            self.ui.keystroke.side_effect = key
+            self.ui.press.side_effect = press
+
+        with self.assertRaises(SettingsReached):
+            self.exercise(config, ['claude'], ['claude'], adjust=settings_fixture)
