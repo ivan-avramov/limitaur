@@ -482,9 +482,8 @@ class UIPass:
                     parsed = QUOTA_ROW.fullmatch(tooltip_text(row))
                     if parsed and any(hover['title'] == f"{name}, {label}, {parsed['title']}" for label in card_labels):
                         panel_rows.append(parsed)
-            if panel_rows:
-                self.check(f'{name} slot {index + 1} reset agrees with its dropdown row',
-                           any(panel_reset(row) == reset for row in panel_rows))
+            self.check(f'{name} slot {index + 1} reset agrees with its dropdown row',
+                       any(panel_reset(row) == reset for row in panel_rows))
 
     def rate_limits(self):
         """Provider name -> Retry-After time (or None) for each dropdown card whose chip reads "Rate limited"."""

@@ -204,3 +204,16 @@ class OptionalCursorTests(unittest.TestCase):
 
         with self.assertRaises(SettingsReached):
             self.exercise(config, ['claude'], ['claude'], adjust=settings_fixture)
+
+    def test_each_selected_claude_window_requires_a_dropdown_reset_row(self):
+        for absent in (False, True):
+            def damage_weekly(nodes):
+                weekly = next(node for node in nodes if node.get('desc', '').startswith('Weekly,'))
+                if absent:
+                    nodes.remove(weekly)
+                else:
+                    weekly['desc'] = 'Weekly, 20%'
+
+            with self.subTest(row='absent' if absent else 'title and percent'):
+                with self.assertRaisesRegex(gate.GateFailure, r'(?i)weekly|(?:slot|window) 1\b'):
+                    self.exercise({'claude': True}, ['claude'], ['claude'], adjust=damage_weekly)
