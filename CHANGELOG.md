@@ -4,6 +4,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+### Fixed
+- Fixed a menu-bar redraw loop that could keep Limitaur using an entire CPU core while idle.
+
+### Changed
+- Menu-bar hints now lead with usage, keep meaningful decimal places, and show the reset countdown last. Weekly windows use a consistent label. A sole default account takes up no space in the hint, and accounts with matching names are distinguished by position.
 
 ## [1.0.0] - 2026-11-28
 
