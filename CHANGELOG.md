@@ -4,6 +4,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+
+## [1.0.1] - 2026-11-29
+
 ### Fixed
 - Fixed a menu-bar redraw loop that could keep Limitaur using an entire CPU core while idle.
 
