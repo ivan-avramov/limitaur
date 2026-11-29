@@ -1,0 +1,7 @@
+# Native menu-bar hint
+
+The operator wants a readable, theme-aware hover hint. Each displayed quota should be identifiable at a glance in bar order with its usage first and countdown last, in the system tooltip under both light and dark appearances.
+
+Use AppKit’s native tooltip on the status button and drawing view, inheriting the system appearance in normal operation. Format a row like “79%　Codex · Weekly — resets in 5d 3h”. Keep up to two decimal places, omit trailing zeroes, and retain minute precision below a day. Use Weekly for generic known weekly quota labels and retain model/scope names and distinct provider-defined names. Omit Default only for a sole enabled account for its provider. Preserve named accounts and disambiguate when multiple enabled accounts exist. Preserve shared budget, cached, unknown, due, and unavailable information and the independent, detailed accessibility label. No extra windows, polling, redraw requests or timers. Budget 40 changed lines each for production and tests. Existing ranking, account data, AppKit ownership of appearance and time calculations stay intact.
+
+Check the screenshot-shaped examples, multiple enabled accounts including an unselected one, a named account, meaningful decimals, weekly scope, offscreen AppKit appearance integration and the full Swift suite. No keyboard or mouse input. Test fixtures contain synthetic data. No open design decisions.

@@ -72,7 +72,7 @@ class OptionalCursorTests(unittest.TestCase):
             windows.append(('claude', 'Monthly spend', 10))
         summary = [f"{name}, Demo, {metric}, {pct:.2f} percent, reset {reset:%m/%d/%y, %H:%M}, fresh"
                    for name, metric, pct in windows]
-        help_lines = [f'{name.title()}, Demo, {metric}, {pct:.2f}%' + ('' if missing == 'hover' else ', resets in 1d')
+        help_lines = [f'{pct}%　{name.title()} · Demo · {metric}' + ('' if missing == 'hover' else ' — resets in 1d')
                       for name, metric, pct in windows]
         nodes = [{'role': 'AXMenuBarItem', 'subrole': 'AXMenuExtra', 'path': '0', 'frame': [0, 0, 55, 30],
                   'desc': '; '.join(summary), 'help': '\n'.join(help_lines)}, {'role': 'AXPopover', 'path': '1'}]
@@ -145,7 +145,7 @@ class OptionalCursorTests(unittest.TestCase):
         def low_usage(nodes):
             item = nodes[0]
             item['desc'] = re.sub(r'\d+\.00 percent', '0.25 percent', item['desc'])
-            item['help'] = re.sub(r'\d+\.00%', '0.25%', item['help'])
+            item['help'] = re.sub(r'^\d+%', '0.25%', item['help'], flags=re.MULTILINE)
             for node in nodes[1:]:
                 if 'resets in' in node.get('desc', ''):
                     node['desc'] = re.sub(r'\d+%', '<1%', node['desc'])
@@ -159,7 +159,7 @@ class OptionalCursorTests(unittest.TestCase):
             def damage_cursor(nodes):
                 if surface == 'hover':
                     lines = nodes[0]['help'].splitlines()
-                    nodes[0]['help'] = '\n'.join(line.removesuffix(', resets in 1d') if line.startswith('Cursor,')
+                    nodes[0]['help'] = '\n'.join(line.removesuffix(' — resets in 1d') if '　Cursor · ' in line
                                                  else line for line in lines)
                 else:
                     for node in nodes:

@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 import traceback
+import unicodedata
 
 ROOT = Path(__file__).resolve().parent.parent
 DOMAIN = 'local.limitaur.app'
@@ -42,10 +43,14 @@ PENDING = ROOT / '.build' / 'release-gate' / 'prefs-backup.plist'
 PENDING_ABSENT = ROOT / '.build' / 'release-gate' / 'prefs-backup.absent'
 RATE_LIMIT_WAIT = 300   # seconds the gate waits for a provider's Retry-After before stopping as blocked
 COUNTDOWN = re.compile(r'resets in (?:\d+m|\d+h(?: \d+m)?|\d+d(?: \d+h)?)')
-SELECTED_QUOTA = re.compile(r'(claude|codex|cursor), (.+), (\d+(?:\.\d+)?) percent, reset (.+), (?:fresh|cached)',
+SELECTED_QUOTA = re.compile(r'(claude|codex|cursor), (.+), (\d+(?:\.\d+)?) percent, reset (.+), (fresh|cached)',
                             re.DOTALL)
 QUOTA_ROW = re.compile(r'(?P<title>.+), (?P<percent><?\d+(?:\.\d+)?%|—|usage unknown), (?P<reset>[^,]+)(?:, (?P<extra>.+))?',
                        re.DOTALL)
+
+HOVER_QUOTA = re.compile(
+    r'(?P<percent>\d+(?:\.\d{1,2})?%|usage unknown)　(?P<title>.+) — (?P<reset>[^,]+)')
+WEEKLY_LABELS = {'7d window', 'week', 'weekly', 'weekly_all', 'weekly_scoped', 'seven_day'}
 
 
 def sh(*args, check=True, timeout=None, **kw):
@@ -261,7 +266,7 @@ def tooltip_percent_matches(rendered, summary):
 
 def tooltip_text(value):
     """The app folds newlines in account and metric titles before showing the tooltip."""
-    return ' '.join(filter(None, value.splitlines()))
+    return ' '.join(filter(None, re.split(r'[\n\r\v\f\x85\u2028\u2029]+', value)))
 
 
 def settings_window(nodes):
@@ -457,31 +462,48 @@ class UIPass:
         self.check('status summary identifies the selected quota windows',
                    selected and len(selected) == sum(percent is not None for _, percent in slots(nodes)))
         for index, slot in enumerate(selected):
-            provider, identity, percent, date = slot.groups()
+            provider, identity, percent, date, freshness = slot.groups()
             name = provider.title()
-            described_title = tooltip_text(f'{name}, {identity}')
-            hover = QUOTA_ROW.fullmatch(lines[index]) if index < len(lines) else None
+            hover = HOVER_QUOTA.fullmatch(lines[index]) if index < len(lines) else None
+            # The dropdown hides the account label when this provider has only one card.
+            # The monitor projects enabled profiles in profile ID order.
+            enabled = sorted((p for p in accounts if p.get('enabled', True)
+                              and (p.get('providerID') or {}).get('rawValue') == provider),
+                             key=lambda p: p['id'])
+            labels = [p['label'] for p in enabled]
+            visible_labels = [tooltip_text(label) for label in labels]
+            collision_keys = {unicodedata.normalize('NFC', label) for label in visible_labels}
+            use_positions = len(collision_keys) < len(visible_labels)
+            provider_cards = cards.get(name, [])
+            panel_rows = []
+            for label in dict.fromkeys(labels):
+                prefix = label + ', '
+                if not identity.startswith(prefix):
+                    continue
+                quota = tooltip_text(identity[len(prefix):])
+                title = 'Weekly' if quota.lower() in WEEKLY_LABELS else quota
+                account_names = [f'[{n}] {visible}' if use_positions else visible
+                                 for n, (raw, visible) in enumerate(zip(labels, visible_labels), 1)
+                                 if raw == label]
+                for heading, card in provider_cards:
+                    if heading != label and (heading is not None or len(provider_cards) != 1):
+                        continue
+                    for row in card:
+                        parsed = QUOTA_ROW.fullmatch(tooltip_text(row))
+                        if parsed and (parsed['title'] == quota or parsed['title'].startswith(quota + ' · ')):
+                            scoped_title = title + parsed['title'][len(quota):]
+                            for account in account_names:
+                                account_part = '' if account == 'Default' and len(labels) == 1 else f' · {account}'
+                                cached = ' (cached)' if freshness == 'cached' else ''
+                                expected_title = tooltip_text(f'{name}{account_part} · {scoped_title}{cached}')
+                                if hover and hover['title'] == expected_title:
+                                    panel_rows.append(parsed)
             self.check(f'{name} slot {index + 1} tooltip identifies the selected window',
-                       hover and (hover['title'] == described_title or hover['title'].startswith(described_title + ' · '))
-                       and tooltip_percent_matches(hover['percent'], percent) and hover['extra'] in (None, 'cached'))
+                       hover and panel_rows and tooltip_percent_matches(hover['percent'], percent))
             expected = 'reset unknown' if date == 'unknown' else 'countdown'
             reset = hover['reset']
             self.check(f'{name} slot {index + 1} tooltip shows {expected}',
                        reset == expected if date == 'unknown' else COUNTDOWN.fullmatch(reset))
-
-            # The dropdown hides the account label when this provider has only one card.
-            labels = [tooltip_text(p['label']) for p in accounts if p.get('enabled', True) and p.get('label')
-                      and (p.get('providerID') or {}).get('rawValue') == provider]
-            provider_cards = cards.get(name, [])
-            panel_rows = []
-            for heading, card in provider_cards:
-                card_labels = [tooltip_text(heading)] if heading is not None else []
-                if heading is None and len(provider_cards) == 1:
-                    card_labels = labels
-                for row in card:
-                    parsed = QUOTA_ROW.fullmatch(tooltip_text(row))
-                    if parsed and any(hover['title'] == f"{name}, {label}, {parsed['title']}" for label in card_labels):
-                        panel_rows.append(parsed)
             self.check(f'{name} slot {index + 1} reset agrees with its dropdown row',
                        any(panel_reset(row) == reset for row in panel_rows))
 

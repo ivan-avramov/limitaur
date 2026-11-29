@@ -231,15 +231,37 @@ public func projectDisplay(_ display: MonitorDisplay, count requestedCount: Int,
         labels.append("\(row.profile.providerID.rawValue), \(row.profile.label), \(row.health.rawValue)")
     }
     let summary = labels.joined(separator: "; ")
+    func singleLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+    let accounts = Dictionary(grouping: rows.filter { $0.profile.enabled }, by: { $0.profile.providerID })
     let hover = selectedCandidates.map { candidate in
         let row = candidate.metric
-        let title = row.metric.label + (row.metric.scopeLabel.map { " · " + $0 } ?? "")
-        let percent = row.metric.usedPercent.map { String(format: "%.2f%%", $0) } ?? "usage unknown"
-        let name = row.providerID == "budget" ? "Shared budget, This month" : "\(providerName(row.providerID)), \(row.accountLabel), \(title)"
+        let label = row.metric.label
+        let weeklyLabels = ["7d window", "week", "weekly", "weekly_all", "weekly_scoped", "seven_day"]
+        let title = weeklyLabels.contains(label.lowercased()) ? "Weekly" : label
+        let scope = row.metric.scopeLabel.map { " · " + $0 } ?? ""
+        let percent = row.metric.usedPercent.map {
+            let fixed = String(format: "%.2f", $0)
+            if fixed.hasSuffix(".00") { return fixed.dropLast(3) + "%" }
+            if fixed.hasSuffix("0") { return fixed.dropLast() + "%" }
+            return fixed + "%"
+        } ?? "usage unknown"
+        let providerAccounts = accounts[row.providerID] ?? []
+        let accountNames = providerAccounts.map { singleLine($0.profile.label) }
+        var account = singleLine(row.accountLabel)
+        if Set(accountNames).count < accountNames.count, let index = providerAccounts.firstIndex(where: {
+            $0.snapshot?.accountID == row.accountID && $0.snapshotGeneration == candidate.snapshotGeneration
+        }) {
+            account = "[\(index + 1)] " + account
+        }
+        let accountPart = account == "Default" && providerAccounts.count == 1 ? "" : " · " + account
+        let name = row.providerID == "budget" ? "Shared budget · This month" :
+            providerName(row.providerID) + accountPart + " · " + title + scope
         let reset = resetLabel(row.metric, expired: false, now: wallNow, minutePrecision: true)
         let cached = candidate.nominalDeadline.map { monotonicNow >= $0 } ?? false
-        let line = "\(name), \(percent), \(reset)" + (cached ? ", cached" : "")
-        return line.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let line = "\(percent)　\(name)\(cached ? " (cached)" : "") — \(reset)"
+        return singleLine(line)
     }
     let notices = labels.dropFirst(chosen.count).joined(separator: "; ")
     let tooltip = (notices.isEmpty ? hover : hover + [notices]).joined(separator: "\n")

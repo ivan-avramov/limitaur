@@ -149,6 +149,46 @@ private func window(_ id: String, provider: ProviderID = "claude", percent: Doub
         #expect(labels.contains("Hidden window"))
     }
 
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua]) func nativeHintHasReadableRows(appearance: NSAppearance.Name) throws {
+        var weekly = window("default:secondary", provider: "codex", percent: 79, remaining: 5 * 86400 + 3 * 3600, duration: 604800)
+        weekly.accountLabel = "Default"; weekly.metrics[0].label = "7d window"
+        var model = window("weekly_scoped:g:m:s:h", percent: 12.34, remaining: 4800)
+        model.metrics[0].label = "Extended Model"; model.metrics[0].scopeLabel = "Workspace"
+        let (controller, _) = present([model, weekly], count: 2)
+        controller.installStatusDrawing()
+        let view = controller.statusDrawingView
+        let button = try #require(view.superview as? NSStatusBarButton)
+        button.appearance = NSAppearance(named: appearance)
+        button.layoutSubtreeIfNeeded()
+        let hint = try #require(button.toolTip)
+        #expect(view.toolTip == hint)
+        #expect(view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance)
+        let lines = hint.components(separatedBy: .newlines)
+        #expect(lines.count == 2)
+        #expect(lines[0].hasPrefix("79%") && lines[0].contains("Codex · Weekly") && !lines[0].contains("7d window"))
+        #expect(!lines[0].contains("Default") && !lines[0].contains("79.00"))
+        #expect(lines[0].hasSuffix("resets in 5d 3h") && lines[0].components(separatedBy: "resets in")[0].contains("cached"))
+        #expect(lines[1].hasPrefix("12.34%") && lines[1].contains("Lab"))
+        #expect(lines[1].contains("Extended Model") && lines[1].contains("Workspace"))
+        #expect(lines[1].hasSuffix("resets in 1h 20m"))
+        #expect(controller.statusAccessibilitySummary != hint)
+        var other = weekly; other.accountID = "unselected"; other.metrics[0].usedPercent = 1
+        let multiple = present([weekly, other], count: 1).0
+        #expect(multiple.statusTooltip?.contains("Default") == true)
+    }
+
+    @Test(arguments: [["Work", "Work", "Work (1)"], ["Work\nA", "Work A"]]) func hintAccountsRemainDistinct(names: [String]) throws {
+        let windows = names.enumerated().map { index, name in
+            var value = window("account-\(index)", percent: 55)
+            value.accountLabel = name; value.metrics[0].label = "Weekly"
+            return value
+        }
+        let hint = try #require(present(windows, count: names.count).0.statusTooltip)
+        let rows = hint.components(separatedBy: .newlines)
+        #expect(rows.count == names.count)
+        #expect(Set(rows).count == names.count, "Each selected account needs a distinct visible identity")
+    }
+
     @Test(arguments: [false, true]) func panelShowsMinuteChangesInsideAnHourBucket(budget: Bool) throws {
         _ = NSApplication.shared
         let end = origin.addingTimeInterval(4800)
