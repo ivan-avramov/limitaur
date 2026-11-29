@@ -181,3 +181,27 @@ private func window(_ id: String, provider: ProviderID = "claude", percent: Doub
         #expect(eighty != render(6000), "80 and 100 minutes have different visible countdowns")
     }
 }
+
+// AppKit may notify appearance while taking a status-item snapshot. Such a
+// notification must not rebuild time-dependent presentation between real draws.
+@MainActor @Test func appearanceSnapshotNotificationsDoNotRefreshUsagePresentation() throws {
+    let clock = ResetClock()
+    let (controller, _) = present([window("five_hour", remaining: 7200)], count: 1, clock: clock)
+    controller.installStatusDrawing()
+    let view = controller.statusDrawingView
+    view.appearance = NSAppearance(named: .aqua)
+    let before = view.resetElapsedFractions
+    let tooltip = controller.statusTooltip
+    #expect(before.first.flatMap { $0 } != nil)
+    clock.offset.withLock { $0 = 60 }
+    for _ in 0..<8 { view.viewDidChangeEffectiveAppearance() }
+    #expect(view.resetElapsedFractions == before, "Appearance snapshots must not advance usage presentation")
+    #expect(controller.statusTooltip == tooltip, "Appearance snapshots must not refresh countdown text")
+
+    // The draw-time deadline path must still run when a scheduled update is late.
+    clock.offset.withLock { $0 = 7200 }
+    let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    #expect(controller.currentPresentation?.selected.isEmpty == true)
+    #expect(view.resetElapsedFractions.isEmpty)
+}

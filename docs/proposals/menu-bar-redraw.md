@@ -1,0 +1,7 @@
+# Menu-bar redraw loop
+
+Limitaur 1.0.0 can consume a CPU core at idle while AppKit snapshots its menu-bar item. The status item must settle between real updates, render in the active appearance, and continue to enforce freshness and reset deadlines.
+
+Appearance changes and appearance switches during status-item snapshots must render the correct system tint without initiating a usage refresh or a chain of further redraws. Use AppKit’s appearance-aware draw path. Keep the existing data-change, clock, wake, cadence, and draw-time expiry paths. A valid reset window remains visible and expires on deadline even if the scheduled update is delayed. Preserve the public interfaces, layouts and polling behavior. The operator approved the appearance callback fix. The designer assumes that removing redundant invalidation and local refresh from that callback is sufficient, subject to a measured comparison. No provider or authentication changes.
+
+Acceptance requires a baseline-failing behavioral regression test for appearance-triggered churn, existing appearance and deadline checks, the Swift suite and a passive baseline/candidate measurement on this Mac with a displayed reset indicator. Aim for less than 5% of one core after settling. Measure without physical input. Record whether measurements use a fixture or a real provider. Production budget 30 changed lines and test budget 80. No open design decisions.

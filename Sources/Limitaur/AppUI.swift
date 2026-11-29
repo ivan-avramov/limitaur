@@ -128,16 +128,10 @@ private struct FrozenDemoClock: MonitorClock {
     private func mask(for provider: ProviderID) -> CGImage? {
         normalizedProviderCode(providerCodes[provider.rawValue.lowercased()] ?? "") == nil ? ProviderGlyphImages.mask(for: provider) : nil
     }
-    var appearanceChanged: (() -> Void)?
     var willDraw: (() -> Void)?
     override var isFlipped: Bool { false }
     override init(frame: NSRect) { super.init(frame: frame); setAccessibilityElement(false) }
     required init?(coder: NSCoder) { super.init(coder: coder); setAccessibilityElement(false) }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-        appearanceChanged?()
-    }
     private static let glyphFont = NSFont.systemFont(ofSize: 9.5, weight: .bold)
     private static let codeFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .bold)
     private static let pairFont = NSFont.monospacedDigitSystemFont(ofSize: 8, weight: .bold)
@@ -587,7 +581,6 @@ extension UserDefaults: PollingStorage {}
         guard !statusDrawingInstalled else { return }
         statusDrawingInstalled = true
         item.button?.addSubview(rings)
-        rings.appearanceChanged = { [weak self] in self?.refreshProjection(); self?.requestLocalDisplay() }
         rings.willDraw = { [weak self] in self?.validateBeforeStatusDraw() }
         item.button?.action = #selector(toggle)
         item.button?.target = self
