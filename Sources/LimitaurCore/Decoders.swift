@@ -285,7 +285,8 @@ public enum UsageDecoder {
                 let reset = spendResetDay.nextReset(after: now)
                 let used = money(spend["used"]), limit = money(spend["limit"])
                 if let percent = claudeSpendUtilization(spend, object(root["extra_usage"])) ?? validatedPercent(number(spend["percent"])) {
-                    metrics.append(UsageMetric(id: "spend", label: "Monthly spend", usedPercent: percent, resetsAt: reset))
+                    metrics.append(UsageMetric(id: "spend", label: "Monthly spend", usedPercent: percent, resetsAt: reset,
+                                               windowStart: spendResetDay.periodStart(containing: reset.addingTimeInterval(-1))))
                 } else {
                     warnings.append("Spend usage unavailable")
                 }

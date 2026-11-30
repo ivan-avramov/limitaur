@@ -163,7 +163,8 @@ func budgetCandidate(_ budget: SharedBudgetState?, candidates: [PresentationCand
                      wallNow: Date, monotonicNow: TimeInterval) -> PresentationCandidate? {
     guard let budget, let percent = budget.usedPercent, let deadline = budget.freshnessDeadline,
           monotonicNow < deadline, wallNow < budget.resetsAt else { return nil }
-    let metric = UsageMetric(id: "spend:shared", label: "Shared budget", usedPercent: percent, resetsAt: budget.resetsAt)
+    let metric = UsageMetric(id: "spend:shared", label: "Shared budget", usedPercent: percent, resetsAt: budget.resetsAt,
+                             windowStart: budget.config.resetDay.periodStart(containing: budget.resetsAt.addingTimeInterval(-1)))
     let snapshot = UsageSnapshot(providerID: "budget", accountID: "shared", accountLabel: "Shared budget",
                                  fetchedAt: budget.memberSnapshots.map(\.fetchedAt).min() ?? wallNow, metrics: [metric])
     let nominal = candidates.filter { candidate in

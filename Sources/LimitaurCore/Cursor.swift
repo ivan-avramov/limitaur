@@ -119,7 +119,8 @@ extension UsageDecoder {
                 if unknownSpend { amounts = [] }
             } else {
                 metrics.append(UsageMetric(id: "spend", label: "Monthly spend",
-                                           usedPercent: Double(cents) * 100 / Double(limit), resetsAt: reset))
+                                           usedPercent: Double(cents) * 100 / Double(limit), resetsAt: reset,
+                                           windowStart: Date(timeIntervalSince1970: TimeInterval(period.start) / 1000)))
                 amounts.append(InformationalAmount(label: "Spend limit", amount: Decimal(limit) / 100, currency: "USD"))
             }
         } else {

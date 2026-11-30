@@ -30,14 +30,15 @@ public struct UsageMetric: Codable, Sendable, Equatable {
     public var usedPercent: Double?
     public var resetsAt: Date?
     public var windowDuration: TimeInterval?
+    public var windowStart: Date?
     public var scopeLabel: String?
     public var conflictingObservations: [QuotaObservation]?
     public init(id: String, label: String, usedPercent: Double?, resetsAt: Date? = nil,
-                windowDuration: TimeInterval? = nil, scopeLabel: String? = nil,
+                windowDuration: TimeInterval? = nil, windowStart: Date? = nil, scopeLabel: String? = nil,
                 conflictingObservations: [QuotaObservation]? = nil) {
         self.id = id; self.label = label; self.usedPercent = validatedPercent(usedPercent)
-        self.resetsAt = resetsAt; self.windowDuration = windowDuration; self.scopeLabel = scopeLabel
-        self.conflictingObservations = conflictingObservations
+        self.resetsAt = resetsAt; self.windowDuration = windowDuration; self.windowStart = windowStart
+        self.scopeLabel = scopeLabel; self.conflictingObservations = conflictingObservations
     }
 }
 
@@ -173,9 +174,10 @@ public func resetLabel(_ metric: UsageMetric, expired: Bool, now: Date, minutePr
 func resetElapsedFraction(_ ranked: RankedMetric, now: Date) -> Double? {
     let metric = ranked.metric
     guard metric.conflictingObservations == nil, validatedPercent(metric.usedPercent) != nil,
-          let reset = metric.resetsAt.flatMap(displayableResetDate),
-          let duration = metric.windowDuration ?? claudeWindowDuration(ranked),
-          duration.isFinite, duration > 0 else { return nil }
+          let reset = metric.resetsAt.flatMap(displayableResetDate) else { return nil }
+    let duration: TimeInterval? = metric.windowDuration ?? claudeWindowDuration(ranked) ??
+        (metric.windowStart.flatMap { $0 < reset ? reset.timeIntervalSince($0) : nil })
+    guard let duration, duration.isFinite, duration > 0 else { return nil }
     let remaining = reset.timeIntervalSince(now)
     guard remaining > 0, remaining <= duration else { return nil }
     return 1 - remaining / duration

@@ -64,7 +64,8 @@ private func claude(_ body: String, day: MonthlyResetDay = .default) throws -> U
 
 @Test func claudeObservedSpendShape() throws {
     let snapshot = try claude("{\"limits\":[],\(observedSpend),\(observedExtra)}")
-    #expect(snapshot.metrics == [UsageMetric(id: "spend", label: "Monthly spend", usedPercent: 8.2, resetsAt: december)])
+    #expect(snapshot.metrics == [UsageMetric(id: "spend", label: "Monthly spend", usedPercent: 8.2, resetsAt: december,
+                                             windowStart: utc("2023-11-01"))])
     #expect(snapshot.informationalAmounts == [InformationalAmount(label: "Spent this cycle", amount: 410, currency: "USD"),
                                              InformationalAmount(label: "Spend limit", amount: 5000, currency: "USD")])
     #expect(snapshot.spend == SpendSummary(spent: 410, limit: 5000, currency: "USD", periodEnd: december))
@@ -244,7 +245,8 @@ private func project(_ display: MonitorDisplay, budget: SharedBudgetState?, coun
     #expect(projected.selected.map(\.providerID) == ["claude", "budget", "cursor"])
     let shared = projected.selected[1]
     #expect(shared.accountID == "shared" && shared.accountLabel == "Shared budget" && shared.fetchedAt == mid)
-    #expect(shared.metric == UsageMetric(id: "spend:shared", label: "Shared budget", usedPercent: state.usedPercent, resetsAt: december))
+    #expect(shared.metric == UsageMetric(id: "spend:shared", label: "Shared budget", usedPercent: state.usedPercent, resetsAt: december,
+                                         windowStart: utc("2023-11-01")))
     #expect(projected.accessibilitySummary.contains("budget, Shared budget, Shared budget, 9.02 percent"))
     #expect(project(value, budget: state, count: 1).selected.map(\.providerID) == ["claude"])
     #expect(project(value, budget: state, count: 2).selected.map(\.providerID) == ["claude", "budget"])

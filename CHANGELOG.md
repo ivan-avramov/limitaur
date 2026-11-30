@@ -4,6 +4,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+### Changed
+- Monthly spend bars (Cursor spend, Claude monthly spend and the shared budget) now show the reset tick too, positioned by how much of the billing period has elapsed.
 
 ## [1.0.1] - 2026-11-29
 
