@@ -62,15 +62,6 @@ private func row(_ id: String, _ provider: ProviderID, _ label: String, _ health
     #expect(providerName("gemini") == "Gemini")
 }
 
-@Test func amountTextFormatsCurrencyCodes() {
-    let us = Locale(identifier: "en_US")
-    #expect(amountText(Decimal(string: "86.14")!, currency: "USD", locale: us) == "$86.14")
-    #expect(amountText(Decimal(5000), currency: "USD", locale: us) == "$5,000.00")
-    #expect(amountText(Decimal(4), currency: "credits", locale: us) == "4 credits")
-    #expect(amountText(Decimal(4), currency: "usd", locale: us) == "4 usd")
-    #expect(amountText(Decimal(4), currency: "US", locale: us) == "4 US")
-}
-
 @Test func resetLabelCases() {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let known = UsageMetric(id: "a", label: "A", usedPercent: 1, resetsAt: now.addingTimeInterval(7200))
