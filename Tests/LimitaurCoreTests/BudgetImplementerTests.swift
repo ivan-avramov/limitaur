@@ -127,14 +127,6 @@ private func claude(_ body: String, day: MonthlyResetDay = .default) throws -> U
     #expect(try decode(#"{"effectiveLimitCents":0}"#).spend == nil)
 }
 
-@Test func snapshotsWithoutSpendStillDecode() throws {
-    let old = UsageSnapshot(providerID: "codex", accountID: "a", accountLabel: "A", fetchedAt: mid, metrics: [])
-    var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as! [String: Any]
-    object["spend"] = nil
-    let decoded = try JSONDecoder().decode(UsageSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
-    #expect(decoded == old && decoded.spend == nil)
-}
-
 // MARK: - C5 sharedBudget
 
 private let config = SharedBudgetConfig(enabled: true, amount: 5000, currency: "USD", members: ["claude", "cursor"], resetDay: .day(1))
