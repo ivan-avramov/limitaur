@@ -6,7 +6,7 @@ Light four-eyes run of 2026-12-27 on docs/proposals/stale-plates.md. Baseline ec
 
 - Designer: claude-fable-5-2 (this session).
 - Implementer and fix round: claude-sonnet-5-6, fresh session each.
-- Checker: gpt-6.2-sol through codex, one continued session, two deliveries, 12 tests added, none amended or withdrawn.
+- Checker: gpt-6.2-sol through codex, one continued session, three deliveries, 12 tests added, one amended.
 - Panel: codex gpt-6.3-astra and claude opus (claude-opus-5-6), one opinion on the candidate and one verify on the final candidate, both in checkout context. Opus and the implementer share the designer's vendor.
 
 ## Findings and dispositions
@@ -25,6 +25,7 @@ Light four-eyes run of 2026-12-27 on docs/proposals/stale-plates.md. Baseline ec
 | 10 | codex (verify) | A promoted ninth metric can read "fresh" between its row's nominal deadline and 200 s | Declined: needs more than eight metrics and a coinciding reset; residual |
 | 11 | codex (verify) | The checker's second report misdescribes one implementer test | No product change |
 | 12 | operator | Setup race behind the intermittent r9MergeKeepsNewerSnapshotAndLatchesRetention failure | Fixed in the test's Rig; not reproduced before or after, so the evidence is the reasoning plus passing runs |
+| 13 | designer | The checker test SPDemoAndDraw failed in every serial run (`swift test --no-parallel`, as the release gate runs it): it assumed nothing re-projects during a 150 ms sleep in demo mode, but a status draw does, by design | Returned to the checker, which traced the draw and amended the test; product unchanged |
 
 Verify: opus NOTHING OF SUBSTANCE; codex findings 10 and 11 above.
 
@@ -34,4 +35,4 @@ Nine, each from "old data leaves the bars" to "one slot stays": SessionContinuit
 
 ## Evidence
 
-Final candidate rebuilt on a clean baseline by the checker and by the designer: `swift test` 686 core and 267 UI tests, zero failures, three consecutive designer runs. Demo exports of the eight styles in both themes rendered from the final candidate. Product 140 added lines against 150 (AppUI.swift 67 of 70; Monitor.swift + Models.swift 38 of 45; Design, Settings and Main 35 of 35, 37 counting removed lines). Tests: implementer 138 lines, checker 330, against a stated 250. The Python suites and the release gate are due at the release.
+Final candidate rebuilt on a clean baseline by the checker and by the designer: `swift test` 686 core and 267 UI tests, zero failures, three consecutive designer runs in parallel mode; after the amendment of finding 13 the checker ran the serial suite with zero failures. Demo exports of the eight styles in both themes rendered from the final candidate. Product 140 added lines against 150 (AppUI.swift 67 of 70; Monitor.swift + Models.swift 38 of 45; Design, Settings and Main 35 of 35, 37 counting removed lines). Tests: implementer 138 lines, checker 330, against a stated 250. The Python suites and the release gate are due at the release.

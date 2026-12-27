@@ -43,7 +43,7 @@ private final class SPProbe: MonitorClock, @unchecked Sendable {
         return MonitorDisplay(profiles: [row], candidates: [], revision: 900000, nextDisplayDeadline: nil)
     }
 
-    @Test func SPDemoAndDraw() async throws {
+    @Test func SPDemoAndDraw() throws {
         _ = NSApplication.shared
         let name = "SP-" + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))
@@ -64,9 +64,8 @@ private final class SPProbe: MonitorClock, @unchecked Sendable {
         #expect(store.loadStaleStyle() == .greyPlate)
         clock.age = 199.95
         controller.receiveDisplay(SPDisplay(clock))
-        clock.age = 200
-        try await Task.sleep(for: .milliseconds(150))
         #expect(view.staleSlots == [false, false])
+        clock.age = 200
         view.willDraw?()
         #expect(view.staleSlots == [true, true])
         view.needsDisplay = false
