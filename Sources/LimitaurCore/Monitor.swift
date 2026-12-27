@@ -355,11 +355,11 @@ private struct Entity {
 private typealias PendingThrottle = (receivedWall: Date, receivedMono: TimeInterval, retryAfter: TimeInterval?, fingerprint: String, id: Int)
 
 /// Deadline after which the stored snapshot is no longer shown or ranked: 90 s after the fetch, or
-/// longer (never past 300 s) while a provider-declared Retry-After holds the account, unless every
+/// longer (never past `retentionCap`, 360 s) while a provider-declared Retry-After holds the account, unless every
 /// subscriber is paused by an authentication failure: then retention is ignored.
 private func freshnessDeadline(_ entity: Entity, _ bindings: [String: Binding]) -> TimeInterval? {
     guard let success = entity.successfulInstant else { return nil }
-    let nominal = success + entity.freshnessHorizon, cap = success + 300
+    let nominal = success + entity.freshnessHorizon, cap = success + retentionCap
     if !entity.subscribers.isEmpty, entity.subscribers.allSatisfy({ bindings[$0].map { $0.authPaused && $0.pauseCause != nil } ?? false }) { return nominal }
     guard let retention = entity.retention, retention > nominal else { return nominal }
     let held = min(retention, cap)
@@ -371,7 +371,7 @@ private func freshnessDeadline(_ entity: Entity, _ bindings: [String: Binding]) 
 private func latchRetention(_ entity: inout Entity, shown: Bool, interval: TimeInterval? = nil) {
     guard shown, entity.snapshot != nil, let success = entity.successfulInstant, let retry = entity.retryAfterUntil else { return }
     let latch = interval.map { max(retry, entity.lastAttempt + max(30, $0) - 1.5) + 13.5 } ?? retry + retentionSlack
-    entity.retention = min(max(entity.retention ?? 0, latch), success + 300)
+    entity.retention = min(max(entity.retention ?? 0, latch), success + retentionCap)
 }
 
 /// Noncredential state for verifying that a presentation action leaves request

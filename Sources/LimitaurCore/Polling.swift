@@ -2,7 +2,7 @@ import Foundation
 
 /// Learned poll interval of one provider: raised by throttling, lowered by a daily probe, never hunting.
 public struct PollingPolicy: Sendable, Equatable, Codable {
-    public static let floor: TimeInterval = 30, ceiling: TimeInterval = 120, step: TimeInterval = 10
+    public static let floor: TimeInterval = 30, ceiling: TimeInterval = 180, step: TimeInterval = 10
     public static let probeWait: TimeInterval = 86_400, cleanRequired = 5
     public static let revertWindow: TimeInterval = 3_600, blockDuration: TimeInterval = 7 * 86_400
     public struct Reduction: Sendable, Equatable, Codable { public var from, to: TimeInterval; public var at: Date }

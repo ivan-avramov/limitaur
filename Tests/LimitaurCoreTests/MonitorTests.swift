@@ -224,7 +224,7 @@ private func waitForDisplay(_ monitor: Monitor, where predicate: @Sendable (Moni
     await monitor.refresh(force: true); await monitor.settle()
     #expect(await transport.count() == 2)
     #expect((await monitor.display()).selected.count == 1)
-    clock.move(monotonic: 210)
+    clock.move(monotonic: 270)
     #expect((await monitor.display()).selected.isEmpty)
     #expect((await monitor.display()).profiles.first?.snapshot != nil)
 }
@@ -709,7 +709,7 @@ private func waitForDisplay(_ monitor: Monitor, where predicate: @Sendable (Moni
         #expect((await monitor.display()).profiles.first?.health == expected)
         #expect((await monitor.display()).selected.first?.metric.usedPercent == 88)
         let throttle = await monitor.throttleDeadline(for: "one")
-        clock.move(monotonic: expected == .throttled ? 270 : 60)
+        clock.move(monotonic: expected == .throttled ? 330 : 60)
         await monitor.clockChanged()
         let stale = await monitor.display()
         #expect(stale.selected.isEmpty)

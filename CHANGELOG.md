@@ -4,6 +4,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+### Changed
+- The learned poll interval can now rise to 180 seconds (was 120) when a provider keeps rate limiting, so Limitaur backs off further instead of being throttled again at its slowest pace.
+- While an account is rate limited with a provider-declared Retry-After, its last usage stays in the bars for up to 360 seconds after the fetch (was 300), twice the slowest poll interval.
+
 
 ## [1.0.2] - 2026-11-29
 

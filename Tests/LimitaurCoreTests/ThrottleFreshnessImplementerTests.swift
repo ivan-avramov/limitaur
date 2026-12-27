@@ -100,11 +100,11 @@ private let T: TimeInterval = 0
     #expect(await rig.row(T + 148.5)?.message?.contains("Cached usage stale") == true)
 }
 
-@Test func r3LongRetryAfterIsCappedAtThreeHundred() async {
+@Test func r3LongRetryAfterIsCappedAtRetentionCap() async {
     let rig = await Rig([reply(200), reply(429, "3600")])
     await rig.poll(T + 30)
-    #expect(await rig.shown(T + 299.9) == 1)
-    #expect(await rig.shown(T + 300) == 0)
+    #expect(await rig.shown(T + 359.9) == 1)
+    #expect(await rig.shown(T + 360) == 0)
 }
 
 @Test func r4NoExtensionWithoutProviderDeadline() async {
@@ -178,12 +178,12 @@ private let T: TimeInterval = 0
 @Test func r7SecondThrottleCappedBySuccess() async {
     let twice = await Rig([reply(200), reply(429, "55"), reply(429, "300")])
     await twice.poll(T + 45); await twice.poll(T + 135)
-    #expect(await twice.shown(T + 299.9) == 1)
-    #expect(await twice.shown(T + 300) == 0)
+    #expect(await twice.shown(T + 359.9) == 1)
+    #expect(await twice.shown(T + 360) == 0)
     let renewed = await Rig([reply(200), reply(429, "55"), reply(200), reply(429, "3600")])
     await renewed.poll(T + 45); await renewed.poll(T + 135); await renewed.poll(T + 180)
-    #expect(await renewed.shown(T + 434.9) == 1)
-    #expect(await renewed.shown(T + 435) == 0)
+    #expect(await renewed.shown(T + 494.9) == 1)
+    #expect(await renewed.shown(T + 495) == 0)
 }
 
 @Test func r8NextDeadlineFollowsHelperAndMetricReset() async {

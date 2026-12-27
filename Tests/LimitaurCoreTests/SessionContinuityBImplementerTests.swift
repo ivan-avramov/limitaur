@@ -15,7 +15,7 @@ private func aged() -> PollingPolicy { var p = PollingPolicy(); _ = p.recordClea
 }
 
 @Test func policyTable() {
-    for (retry, expected) in [(nil, 60.0), (95, 100), (400, 120)] as [(Double?, Double)] {
+    for (retry, expected) in [(nil, 60.0), (95, 100), (400, 180)] as [(Double?, Double)] {
         var p = PollingPolicy(); #expect(p.recordThrottle(now: t0, retryAfter: retry) && p.interval == expected)
     }
     var p = aged()
@@ -111,7 +111,7 @@ private struct Rig {
     #expect(await rig.transport.count() == 2)
     await rig.monitor.setPolling(["claude": at(30), "codex": at(30)])
     let table = await rig.monitor.display().polling
-    #expect(table["claude"]?.interval == 120 && table["codex"]?.interval == 30)
+    #expect(table["claude"]?.interval == 180 && table["codex"]?.interval == 30)
 }
 
 @Test func cleanPollsAndResets() async {

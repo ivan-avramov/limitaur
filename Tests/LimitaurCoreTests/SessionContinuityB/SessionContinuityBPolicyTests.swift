@@ -6,7 +6,7 @@ import Testing
     // New behaviour B1: exact public bounds and initial state, not inferred limits.
     @Test func defaultsAndConstants() {
         let p = PollingPolicy()
-        #expect(PollingPolicy.floor == 30); #expect(PollingPolicy.ceiling == 120)
+        #expect(PollingPolicy.floor == 30); #expect(PollingPolicy.ceiling == 180)
         #expect(PollingPolicy.step == 10); #expect(PollingPolicy.probeWait == 86_400)
         #expect(PollingPolicy.cleanRequired == 5); #expect(PollingPolicy.revertWindow == 3_600)
         #expect(PollingPolicy.blockDuration == 604_800)
@@ -16,8 +16,8 @@ import Testing
 
     // New behaviour B4: upward rounding, invalid delays and saturation are independent.
     @Test(arguments: Array(0..<12)) func throttleTable(_ variant: Int) {
-        let delays: [Double?] = [nil, 95, 400, 60, 60.001, 0, -1, .nan, .infinity, -.infinity, 1e308, 120]
-        let expected: [Double] = [60, 100, 120, 60, 70, 60, 60, 60, 60, 60, 120, 120]
+        let delays: [Double?] = [nil, 95, 400, 60, 60.001, 0, -1, .nan, .infinity, -.infinity, 1e308, 180]
+        let expected: [Double] = [60, 100, 180, 60, 70, 60, 60, 60, 60, 60, 180, 180]
         var p = PollingPolicy(); bPrime(&p)
         let mutation22 = p.recordThrottle(now: bDate(10), retryAfter: delays[variant]); #expect(mutation22)
         #expect(p.interval == expected[variant]); #expect(p.consecutiveClean == 0)
@@ -26,9 +26,9 @@ import Testing
 
     // Invariant B1: a ceiling hit still resets clean streak and timestamps the signal.
     @Test func ceilingThrottleReturnsFalseButUpdatesState() throws {
-        var p = try bPolicy(120); bPrime(&p)
+        var p = try bPolicy(180); bPrime(&p)
         let mutation30 = p.recordThrottle(now: bDate(12), retryAfter: nil); #expect(!mutation30)
-        #expect(p.interval == 120); #expect(p.consecutiveClean == 0); #expect(p.lastChange == bDate(12))
+        #expect(p.interval == 180); #expect(p.consecutiveClean == 0); #expect(p.lastChange == bDate(12))
     }
 
     // New behaviour B4: both the five-poll count and exact 24 h equality are necessary.
@@ -123,12 +123,12 @@ import Testing
         case 1: doc.interval = 1e308
         case 2: doc.interval = -10
         case 3: doc.interval = 20
-        case 4: doc.interval = 130
+        case 4: doc.interval = 190
         case 5: doc.lastReduction = BReduction(from: 80, to: 60, at: bDate(-1))
         case 6: doc.lastReduction = BReduction(from: 47, to: 37, at: bDate(-1))
         case 7: doc.lastReduction = BReduction(from: 40, to: 20, at: bDate(-1))
         case 8: doc.blockedUntil = [25: bDate(100)]
-        case 9: doc.blockedUntil = [130: bDate(100)]
+        case 9: doc.blockedUntil = [190: bDate(100)]
         case 10: doc.blockedUntil = [0: bDate(-1)] // invalid key remains structural even if expired
         default: break
         }

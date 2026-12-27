@@ -202,6 +202,8 @@ public func pollInterval(jitter: Double) -> TimeInterval {
     return nominalPollInterval + min(1.5, max(0, jitter))
 }
 public let retentionSlack: TimeInterval = pollInterval(jitter: 1.5) + cadenceTolerance + 1
+/// Longest a rate-limited account's last usage stays in the bars after its fetch: two polls at the slowest learned interval.
+public let retentionCap: TimeInterval = 2 * PollingPolicy.ceiling
 
 public struct RankedMetric: Sendable, Equatable {
     public var providerID: ProviderID

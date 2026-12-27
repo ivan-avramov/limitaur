@@ -29,8 +29,8 @@ import LimitaurCore
         try #require(await rig.transport.wait(3))
         let pending = await rig.display(at: 152)
         #expect(pending.selected.count == 1)
-        #expect(pending.profiles.first?.freshnessDeadline == TFClock.origin + 300)
-        #expect(pending.nextDisplayDeadline == TFClock.origin + 300)
+        #expect(pending.profiles.first?.freshnessDeadline == TFClock.origin + 360)
+        #expect(pending.nextDisplayDeadline == TFClock.origin + 360)
         #expect(pending.profiles.first?.health == .throttled)
         rig.clock.set(154); await rig.transport.answer(2, tfSuccess(42))
         #expect(await rig.monitor.settle())
@@ -77,10 +77,10 @@ import LimitaurCore
     @Test func secondThrottleBeforeRenewalUsesOriginalCap() async throws {
         let rig = TFRig(); try await rig.retained()
         try await rig.reply(at: 135, index: 2, tfResponse(429, retry: "300"))
-        #expect((await rig.display(at: 299.999)).selected.count == 1)
-        let due = await rig.display(at: 300)
+        #expect((await rig.display(at: 359.999)).selected.count == 1)
+        let due = await rig.display(at: 360)
         #expect(due.selected.isEmpty)
-        #expect(due.profiles.first?.freshnessDeadline == TFClock.origin + 300)
+        #expect(due.profiles.first?.freshnessDeadline == TFClock.origin + 360)
         rig.clock.set(434.999); await rig.monitor.manualRefresh()
         #expect(await rig.monitor.settle())
         #expect(await rig.transport.count() == 3)
@@ -90,16 +90,16 @@ import LimitaurCore
         await rig.close()
     }
 
-    // New behaviour, R7: renewal replaces both old snapshot age and its 300-second cap.
+    // New behaviour, R7: renewal replaces both old snapshot age and its 360-second cap.
     @Test func secondThrottleAfterRenewalUsesNewCap() async throws {
         let rig = TFRig(); try await rig.retained()
         try await rig.reply(at: 100, index: 2, tfSuccess(42))
         try await rig.reply(at: 145, index: 3, tfResponse(429, retry: "3600"))
         #expect((await rig.display(at: 300)).selected.first?.metric.usedPercent == 42)
-        let before = await rig.display(at: 399.999)
+        let before = await rig.display(at: 459.999)
         #expect(before.selected.count == 1)
-        #expect(before.profiles.first?.freshnessDeadline == TFClock.origin + 400)
-        #expect((await rig.display(at: 400)).selected.isEmpty)
+        #expect(before.profiles.first?.freshnessDeadline == TFClock.origin + 460)
+        #expect((await rig.display(at: 460)).selected.isEmpty)
         await rig.close()
     }
 
@@ -124,9 +124,9 @@ import LimitaurCore
         let rig = TFRig(); try await rig.retained(retry: "200", at: 30)
         rig.clock.set(230); await rig.monitor.refresh()
         try #require(await rig.transport.wait(3))
-        #expect((await rig.display(at: 299.999)).selected.count == 1)
-        #expect((await rig.display(at: 300)).selected.isEmpty)
-        rig.clock.set(301); await rig.transport.fail(2)
+        #expect((await rig.display(at: 359.999)).selected.count == 1)
+        #expect((await rig.display(at: 360)).selected.isEmpty)
+        rig.clock.set(361); await rig.transport.fail(2)
         #expect(await rig.monitor.settle())
         #expect((await rig.monitor.display()).selected.isEmpty)
         await rig.close()
@@ -241,11 +241,11 @@ import LimitaurCore
     @Test func sleepAcrossCapCannotRenewAge() async throws {
         let rig = TFRig(); try await rig.retained(retry: "3600", at: 30)
         rig.clock.set(60); await rig.monitor.sleep()
-        rig.clock.set(300); await rig.monitor.wake()
+        rig.clock.set(360); await rig.monitor.wake()
         #expect(await rig.monitor.settle())
         let awake = await rig.monitor.display()
         #expect(awake.selected.isEmpty)
-        #expect(awake.profiles.first?.fetchedAge == 300)
+        #expect(awake.profiles.first?.fetchedAge == 360)
         #expect(awake.profiles.first?.message?.contains("Cached usage stale") == true)
         #expect(await rig.transport.count() == 2)
         await rig.close()

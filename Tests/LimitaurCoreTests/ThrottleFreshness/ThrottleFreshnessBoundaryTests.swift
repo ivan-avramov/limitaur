@@ -53,16 +53,16 @@ import LimitaurCore
     // New behaviour, R3: a far-future numeric Retry-After cannot outlive the cap.
     @Test func numericFarFutureCapEquality() async throws {
         let rig = TFRig(); try await rig.retained(retry: "3600", at: 30)
-        let before = await rig.display(at: 299.999)
+        let before = await rig.display(at: 359.999)
         #expect(before.selected.count == 1)
-        #expect(before.nextDisplayDeadline == TFClock.origin + 300)
-        let due = await rig.display(at: 300)
+        #expect(before.nextDisplayDeadline == TFClock.origin + 360)
+        let due = await rig.display(at: 360)
         #expect(due.selected.isEmpty)
         #expect(due.profiles.first?.health == .throttled)
         #expect(due.profiles.first?.message?.contains("Cached usage stale") == true)
-        #expect(due.profiles.first?.fetchedAge == 300)
+        #expect(due.profiles.first?.fetchedAge == 360)
         var seen: [Int: SnapshotExpirations] = [:]
-        #expect(rig.project(before, at: 300, observations: &seen).selected.isEmpty)
+        #expect(rig.project(before, at: 360, observations: &seen).selected.isEmpty)
         await rig.close()
     }
 
@@ -101,11 +101,11 @@ import LimitaurCore
         await rig.close()
     }
 
-    // New behaviour, R3: date-form Retry-After shares the absolute 300-second cap.
+    // New behaviour, R3: date-form Retry-After shares the absolute 360-second cap.
     @Test func dateFarFutureCapEquality() async throws {
         let rig = TFRig(); try await rig.retained(retry: tfHTTPDate(3600), at: 30)
-        #expect((await rig.display(at: 299.999)).selected.count == 1)
-        #expect((await rig.display(at: 300)).selected.isEmpty)
+        #expect((await rig.display(at: 359.999)).selected.count == 1)
+        #expect((await rig.display(at: 360)).selected.isEmpty)
         await rig.close()
     }
 

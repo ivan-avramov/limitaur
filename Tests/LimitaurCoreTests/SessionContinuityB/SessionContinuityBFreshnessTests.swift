@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct SessionContinuityBFreshnessTests {
     // Reproduces B6's fixed failure: a 100 s poll interval must not expire data at 90 s.
-    @Test(arguments: [30.0, 50, 100, 120])
+    @Test(arguments: [30.0, 50, 100, 120, 180])
     func successHorizonAndProjectionExpireAtEquality(_ interval: Double) async throws {
         try await bWithRig { rig in
             try await rig.start(policies: ["codex": bPolicy(interval)])
@@ -67,8 +67,8 @@ import Testing
             try await rig.request(at: 98.5, index: 1)
             rig.clock.set(120); #expect((await rig.monitor.display()).selected.isEmpty)
             await rig.transport.answer(1, bResponse(429, retry: "400"))
-            #expect(await rig.monitor.settle()); #expect(try await rig.policy().interval == 120)
-            for age in [120.0, 140, 299.999] {
+            #expect(await rig.monitor.settle()); #expect(try await rig.policy().interval == 180)
+            for age in [120.0, 140, 359.999] {
                 rig.clock.set(age); #expect((await rig.monitor.display()).selected.isEmpty)
             }
         }
@@ -90,18 +90,18 @@ import Testing
         }
     }
 
-    // Invariant B2: active retention still has an exclusive 300 s absolute cap.
+    // Invariant B2: active retention still has an exclusive 360 s absolute cap.
     @Test func policyRetentionCapAndProjection() async throws {
         try await bWithRig { rig in
             try await rig.start(policies: ["codex": bPolicy(110)])
             try await rig.reply(at: 108.5, index: 1, response: bResponse(429, retry: "400"))
-            rig.clock.set(299.999); let before = await rig.monitor.display()
+            rig.clock.set(359.999); let before = await rig.monitor.display()
             #expect(before.selected.count == 1)
-            #expect(before.profiles.first?.freshnessDeadline == BClock.mono + 300)
+            #expect(before.profiles.first?.freshnessDeadline == BClock.mono + 360)
             var seen: [Int: SnapshotExpirations] = [:]
-            #expect(projectDisplay(before, count: 3, wallNow: bDate(300), monotonicNow: BClock.mono + 300,
+            #expect(projectDisplay(before, count: 3, wallNow: bDate(360), monotonicNow: BClock.mono + 360,
                                   observations: &seen).selected.isEmpty)
-            rig.clock.set(300); #expect((await rig.monitor.display()).selected.isEmpty)
+            rig.clock.set(360); #expect((await rig.monitor.display()).selected.isEmpty)
         }
     }
 
