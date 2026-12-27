@@ -13,7 +13,7 @@ import LimitaurCore
         #expect(due.profiles.first?.health == .stale)
         #expect(due.profiles.first?.message?.contains("Cached usage stale") == true)
         var seen: [Int: SnapshotExpirations] = [:]
-        #expect(rig.project(before, at: 90, observations: &seen).selected.isEmpty)
+        #expect(rig.project(before, at: 90, observations: &seen).selected.count == 1)
         #expect(await rig.transport.count() == 1)
         await rig.close()
     }
@@ -46,7 +46,7 @@ import LimitaurCore
         #expect(due.profiles.first?.message?.contains("Cached usage stale") == true)
         #expect(due.nextDisplayDeadline == nil)
         var seen: [Int: SnapshotExpirations] = [:]
-        #expect(rig.project(before, at: 148.5, observations: &seen).selected.isEmpty)
+        #expect(rig.project(before, at: 148.5, observations: &seen).selected.count == 1)
         await rig.close()
     }
 
@@ -62,7 +62,7 @@ import LimitaurCore
         #expect(due.profiles.first?.message?.contains("Cached usage stale") == true)
         #expect(due.profiles.first?.fetchedAge == 360)
         var seen: [Int: SnapshotExpirations] = [:]
-        #expect(rig.project(before, at: 360, observations: &seen).selected.isEmpty)
+        #expect(rig.project(before, at: 360, observations: &seen).selected.count == 1)
         await rig.close()
     }
 

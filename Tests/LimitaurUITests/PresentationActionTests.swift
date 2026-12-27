@@ -258,12 +258,12 @@ private final class PresentationClock: MonitorClock, @unchecked Sendable {
     #expect(controller.currentPresentation?.selected.first?.metric.id == "current")
     clock.advance(90)
     controller.selectCount(5)
-    #expect(controller.currentPresentation?.selected.isEmpty == true)
+    #expect(controller.currentPresentation?.selected.map(\.metric.id) == ["current"])
     #expect(controller.currentPresentation?.profiles.first?.health == .stale)
     #expect(controller.currentPresentation?.providerWarning == true)
-    #expect(controller.currentPresentation?.accessibilitySummary.components(separatedBy: "unavailable slot").count == 6)
+    #expect(controller.currentPresentation?.accessibilitySummary.components(separatedBy: "unavailable slot").count == 5)
     for _ in 0..<20 { await Task.yield() }
-    #expect(controller.currentPresentation?.selected.isEmpty == true)
+    #expect(controller.currentPresentation?.selected.map(\.metric.id) == ["current"])
 }
 
 @MainActor @Test func productionCountActionDoesNotReadCredentialsOrFetch() async {

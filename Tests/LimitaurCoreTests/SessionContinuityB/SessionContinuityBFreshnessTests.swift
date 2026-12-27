@@ -19,7 +19,7 @@ import Testing
             var seen: [Int: SnapshotExpirations] = [:]
             let projected = projectDisplay(before, count: 3, wallNow: bDate(horizon),
                 monotonicNow: BClock.mono + horizon, observations: &seen)
-            #expect(projected.selected.isEmpty)
+            #expect(projected.selected.count == 1)
             rig.clock.set(horizon)
             let due = await rig.monitor.display()
             #expect(due.selected.isEmpty); #expect(due.profiles.first?.health == .stale)
@@ -100,7 +100,7 @@ import Testing
             #expect(before.profiles.first?.freshnessDeadline == BClock.mono + 360)
             var seen: [Int: SnapshotExpirations] = [:]
             #expect(projectDisplay(before, count: 3, wallNow: bDate(360), monotonicNow: BClock.mono + 360,
-                                  observations: &seen).selected.isEmpty)
+                                  observations: &seen).selected.count == 1)
             rig.clock.set(360); #expect((await rig.monitor.display()).selected.isEmpty)
         }
     }

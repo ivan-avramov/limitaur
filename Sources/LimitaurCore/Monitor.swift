@@ -156,6 +156,10 @@ public struct PresentationState: Sendable {
     public let statusTooltip: String
     /// Reset positions in displayed order, with nil for a window without duration evidence.
     public let resetElapsedFractions: [Double?]
+    /// One element per `selected`: the slot's data is at least `staleMarkAge` old.
+    public let staleSelected: [Bool]
+    /// The next monotonic instant at which a selected slot turns stale or reaches its reset.
+    public let nextTransition: TimeInterval?
 }
 
 /// All visible state is derived from one wall/continuous-clock sample. The caller
@@ -207,20 +211,40 @@ public func projectDisplay(_ display: MonitorDisplay, count requestedCount: Int,
     if let shared = budgetCandidate(budget, candidates: display.candidates, wallNow: wallNow, monotonicNow: monotonicNow) {
         eligible.insert(shared, at: eligible.firstIndex { ranksBefore(shared.metric, $0.metric) } ?? eligible.endIndex)
     }
-    let selectedCandidates = eligible.prefix(count)
+    // Old data stays in the bars: only a passed reset or a required sign-in removes a metric.
+    var retained: [PresentationCandidate] = []
+    for row in rows where row.health != .unauthenticated {
+        guard let snapshot = row.snapshot else { continue }
+        for metric in snapshot.metrics where validatedPercent(metric.usedPercent) != nil
+            && !row.expirations.metrics.contains(metric.id) && metric.resetsAt.map({ wallNow < $0 }) ?? true {
+            let ranked = RankedMetric(snapshot: snapshot, metric: metric)
+            guard !(eligible + retained).contains(where: {
+                $0.metric.providerID == ranked.providerID && $0.metric.accountID == ranked.accountID && $0.metric.metric.id == metric.id
+            }) else { continue }
+            retained.append(PresentationCandidate(metric: ranked, freshnessDeadline: row.freshnessDeadline,
+                                                  snapshotGeneration: row.snapshotGeneration, nominalDeadline: row.freshnessDeadline))
+        }
+    }
+    let selectedCandidates = (eligible + retained).sorted { ranksBefore($0.metric, $1.metric) }.prefix(count)
     let chosen = selectedCandidates.map(\.metric)
     let warning = rows.contains { $0.health != .healthy }
     var unavailable: [ProviderID] = []
     for row in rows where row.health != .healthy && !unavailable.contains(row.profile.providerID) {
         unavailable.append(row.profile.providerID)
     }
-    var labels = selectedCandidates.map { candidate -> String in
+    let staleInstants = selectedCandidates.map { candidate -> TimeInterval? in
+        guard let generation = candidate.snapshotGeneration else { return nil }
+        return rows.first { $0.snapshotGeneration == generation && $0.fetchedInstant != nil }?.fetchedInstant.map { $0 + staleMarkAge }
+    }
+    let staleSelected = staleInstants.map { $0.map { monotonicNow >= $0 } ?? false }
+    let cachedSelected = zip(selectedCandidates, staleSelected).map { $1 || ($0.nominalDeadline.map { monotonicNow >= $0 } ?? false) }
+    var labels = zip(selectedCandidates, cachedSelected).map { candidate, cached -> String in
         let row = candidate.metric
         let percent = row.metric.usedPercent.map { String(format: "%.2f percent", $0) } ?? "unknown"
         let reset = row.metric.resetsAt.flatMap(displayableResetDate).map {
             "reset " + DateFormatter.localizedString(from: $0, dateStyle: .short, timeStyle: .short)
         } ?? "reset unknown"
-        return "\(row.providerID.rawValue), \(row.accountLabel), \(row.metric.label), \(percent), \(reset), \(candidate.nominalDeadline.map { monotonicNow < $0 } ?? true ? "fresh" : "cached")"
+        return "\(row.providerID.rawValue), \(row.accountLabel), \(row.metric.label), \(percent), \(reset), \(cached ? "cached" : "fresh")"
     }
     labels += Array(repeating: "unavailable slot", count: max(0, count - chosen.count))
     if rows.contains(where: { !$0.expirations.metrics.isEmpty }) { labels.append("cached quota reset due") }
@@ -235,7 +259,7 @@ public func projectDisplay(_ display: MonitorDisplay, count requestedCount: Int,
         text.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
     let accounts = Dictionary(grouping: rows.filter { $0.profile.enabled }, by: { $0.profile.providerID })
-    let hover = selectedCandidates.map { candidate in
+    let hover = zip(selectedCandidates, cachedSelected).map { candidate, cached in
         let row = candidate.metric
         let label = row.metric.label
         let weeklyLabels = ["7d window", "week", "weekly", "weekly_all", "weekly_scoped", "seven_day"]
@@ -259,17 +283,21 @@ public func projectDisplay(_ display: MonitorDisplay, count requestedCount: Int,
         let name = row.providerID == "budget" ? "Shared budget · This month" :
             providerName(row.providerID) + accountPart + " · " + title + scope
         let reset = resetLabel(row.metric, expired: false, now: wallNow, minutePrecision: true)
-        let cached = candidate.nominalDeadline.map { monotonicNow >= $0 } ?? false
         let line = "\(percent)　\(name)\(cached ? " (cached)" : "") — \(reset)"
         return singleLine(line)
     }
     let notices = labels.dropFirst(chosen.count).joined(separator: "; ")
     let tooltip = (notices.isEmpty ? hover : hover + [notices]).joined(separator: "\n")
+    let transitions = staleInstants.compactMap { $0 } + chosen.compactMap {
+        $0.metric.resetsAt.flatMap { absoluteDisplayDeadline($0, wallNow: wallNow, monotonicNow: monotonicNow) }
+    }
     return PresentationState(revision: display.revision, count: count, profiles: rows,
                              selected: chosen, providerWarning: warning, unavailableProviders: unavailable,
                              signInProviders: Set(unavailable.filter { id in rows.contains { $0.profile.providerID == id && $0.health == .unauthenticated } }),
                              accessibilitySummary: summary, statusTooltip: tooltip,
-                             resetElapsedFractions: chosen.map { resetElapsedFraction($0, now: wallNow) })
+                             resetElapsedFractions: chosen.map { resetElapsedFraction($0, now: wallNow) },
+                             staleSelected: staleSelected,
+                             nextTransition: transitions.filter { $0 > monotonicNow }.min())
 }
 
 private actor LookupCapacity {
@@ -354,7 +382,7 @@ private struct Entity {
 /// A 429 awaiting classification; the wall time feeds the policy, the monotonic time ages the receipt.
 private typealias PendingThrottle = (receivedWall: Date, receivedMono: TimeInterval, retryAfter: TimeInterval?, fingerprint: String, id: Int)
 
-/// Deadline after which the stored snapshot is no longer shown or ranked: 90 s after the fetch, or
+/// Deadline after which the stored snapshot is no longer fresh (the bars keep it as old data): 90 s after the fetch, or
 /// longer (never past `retentionCap`, 360 s) while a provider-declared Retry-After holds the account, unless every
 /// subscriber is paused by an authentication failure: then retention is ignored.
 private func freshnessDeadline(_ entity: Entity, _ bindings: [String: Binding]) -> TimeInterval? {

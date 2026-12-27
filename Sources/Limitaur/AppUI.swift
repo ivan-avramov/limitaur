@@ -7,6 +7,12 @@ import CoreFoundation
 @MainActor protocol IndicatorPreferenceStore: AnyObject {
     func loadCount() -> Int
     func saveCount(_ count: Int)
+    func loadStaleStyle() -> StaleStyle
+    func saveStaleStyle(_ style: StaleStyle)
+}
+extension IndicatorPreferenceStore {
+    func loadStaleStyle() -> StaleStyle { .fallback }
+    func saveStaleStyle(_ style: StaleStyle) {}
 }
 
 @MainActor final class DefaultsIndicatorStore: IndicatorPreferenceStore {
@@ -18,6 +24,8 @@ import CoreFoundation
         return indicatorCount(Int(number.stringValue))
     }
     func saveCount(_ count: Int) { defaults.set(indicatorCount(count), forKey: "indicatorCount") }
+    func loadStaleStyle() -> StaleStyle { defaults.string(forKey: "staleStyle").flatMap(StaleStyle.init(rawValue:)) ?? .fallback }
+    func saveStaleStyle(_ style: StaleStyle) { defaults.set(style.rawValue, forKey: "staleStyle") }
 }
 
 @MainActor final class MemoryIndicatorStore: IndicatorPreferenceStore {
@@ -25,6 +33,9 @@ import CoreFoundation
     init(_ value: Int = 3) { self.value = indicatorCount(value) }
     func loadCount() -> Int { value }
     func saveCount(_ count: Int) { value = indicatorCount(count) }
+    private var style = StaleStyle.fallback
+    func loadStaleStyle() -> StaleStyle { style }
+    func saveStaleStyle(_ style: StaleStyle) { self.style = style }
 }
 
 private struct DemoCredentialFiles: CredentialFileReading {
@@ -118,6 +129,8 @@ private struct FrozenDemoClock: MonitorClock {
     var count = 3 { didSet { needsDisplay = true } }
     var selected: [RankedMetric] = [] { didSet { needsDisplay = true } }
     var resetElapsedFractions: [Double?] = []
+    var staleSlots: [Bool] = [] { didSet { needsDisplay = true } }
+    var staleStyle: StaleStyle = .fallback { didSet { needsDisplay = true } }
     /// Providers that are configured but not healthy; the first empty slots carry their codes.
     var unavailableProviders: [ProviderID] = [] { didSet { needsDisplay = true } }
     /// Subset of `unavailableProviders` whose marker shows the authentication glyph.
@@ -239,6 +252,29 @@ private struct FrozenDemoClock: MonitorClock {
             NSGraphicsContext.restoreGraphicsState()
         }
     }
+    private func drawPlate(behind slot: NSRect) {
+        let plate = slot.insetBy(dx: -2, dy: -1.5), shape = NSBezierPath(roundedRect: plate, xRadius: 4, yRadius: 4)
+        staleStyle.fill(dark: isDark).setFill(); shape.fill()
+        func orange(_ green: CGFloat, _ alpha: CGFloat) -> NSColor {
+            NSColor(srgbRed: (isDark ? 255 : 240) / 255, green: (isDark ? 159 : green) / 255, blue: (isDark ? 10 : 0) / 255, alpha: alpha)
+        }
+        if staleStyle == .orangeOutline {
+            let edge = NSBezierPath(roundedRect: plate.insetBy(dx: 0.55, dy: 0.55), xRadius: 3.45, yRadius: 3.45)
+            edge.lineWidth = 1.1
+            orange(140, 1).setStroke(); edge.stroke()
+        } else if staleStyle == .orangeStripes {
+            NSGraphicsContext.saveGraphicsState()
+            shape.addClip()
+            let stripes = NSBezierPath()
+            stripes.lineWidth = 1.5
+            // 3.2 pt measured across the 45-degree stripes.
+            for x in stride(from: plate.minX - plate.height, to: plate.maxX, by: 3.2 * 2.0.squareRoot()) {
+                stripes.move(to: NSPoint(x: x, y: plate.minY)); stripes.line(to: NSPoint(x: x + plate.height, y: plate.maxY))
+            }
+            orange(130, isDark ? 0.55 : 0.5).setStroke(); stripes.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
     override func draw(_ dirtyRect: NSRect) {
         willDraw?()
         super.draw(dirtyRect)
@@ -246,6 +282,8 @@ private struct FrozenDemoClock: MonitorClock {
         for index in 0..<indicatorCount(count) {
             let slot = NSRect(x: Self.leftPad + CGFloat(index) * (Self.slotWidth + Self.gap),
                               y: bounds.midY - Self.slotHeight / 2, width: Self.slotWidth, height: Self.slotHeight)
+            let old = index < selected.count && staleSlots.indices.contains(index) && staleSlots[index]
+            if old { drawPlate(behind: slot) }
             if Self.layout == .logo, index < selected.count, let mask = mask(for: selected[index].providerID) {
                 drawLogoGauge(selected[index], mask: mask, in: slot)
                 continue
@@ -300,7 +338,7 @@ private struct FrozenDemoClock: MonitorClock {
                     NSColor.labelColor.setFill()
                     Self.resetTickRect(in: bar, elapsedFraction: elapsed).fill()
                 }
-                drawGlyphs(provider: ranked.providerID, code: code, in: glyphArea, color: .labelColor, allowImage: false)
+                drawGlyphs(provider: ranked.providerID, code: code, in: glyphArea, color: old && staleStyle == .greyPlate ? .labelColor.withAlphaComponent(0.5) : .labelColor, allowImage: false)
             case .jar, .logo:
                 // Above the fill line the glyphs sit on the opaque track: light on the dark-mode
                 // track, dark on the light-mode track. Inside the fill they take the contrast
@@ -346,6 +384,9 @@ extension UserDefaults: PollingStorage {}
     /// One-shot refresh at the shared budget's reset and freshness deadline, re-armed when either changes.
     private var budgetRefresh: Timer?
     private var budgetRefreshKey: (Date, TimeInterval?)?
+    /// One-shot refresh at the projection's next stale or reset transition.
+    private var staleRefresh: Timer?
+    private var staleRefreshAt: TimeInterval?
     private var streamTask: Task<Void, Never>?
     private var lastDisplay: MonitorDisplay?
     private var lastProjection: PresentationState?
@@ -398,6 +439,7 @@ extension UserDefaults: PollingStorage {}
         self.countStore = selectedStore
         self.count = indicatorCount(selectedStore.loadCount())
         super.init()
+        rings.staleStyle = selectedStore.loadStaleStyle()
         let liveRouter = AppActionRouter(demo: demo, refresh: { [weak self] in
             Task { await self?.monitor.manualRefresh() }
         }, connect: { [weak self] id in
@@ -429,7 +471,8 @@ extension UserDefaults: PollingStorage {}
                       onAbout: { [weak self] in self?.showAbout() },
                       onClaudeResetDay: { [weak self] in self?.setClaudeResetDay($0) },
                       onBudget: { [weak self] in self?.setBudget($0) },
-                      providerCodes: providerCodes, onProviderCodes: { [weak self] in self?.setProviderCodes($0) })
+                      providerCodes: providerCodes, onProviderCodes: { [weak self] in self?.setProviderCodes($0) },
+                      staleStyle: rings.staleStyle, onStaleStyle: { [weak self] in self?.selectStaleStyle($0) })
     }
     /// Applies at once to the status item and the dropdown; the Settings model already holds it.
     private func setProviderCodes(_ codes: [String: String]) {
@@ -437,6 +480,11 @@ extension UserDefaults: PollingStorage {}
         if !demo { defaults.set(providerCodes, forKey: "providerCodes") }
         rings.providerCodes = providerCodes
         dropdownModel.providerCodes = providerCodes
+        item.button?.needsDisplay = true
+    }
+    private func selectStaleStyle(_ style: StaleStyle) {
+        countStore.saveStaleStyle(style)
+        rings.staleStyle = style
         item.button?.needsDisplay = true
     }
     private func setClaudeResetDay(_ day: MonthlyResetDay) {
@@ -587,7 +635,7 @@ extension UserDefaults: PollingStorage {}
         resizeStatusItem()
     }
     func applicationWillTerminate(_ notification: Notification) {
-        cadence?.invalidate(); budgetRefresh?.invalidate(); streamTask?.cancel(); Task { await monitor.stop() }
+        cadence?.invalidate(); budgetRefresh?.invalidate(); staleRefresh?.invalidate(); streamTask?.cancel(); Task { await monitor.stop() }
         nudger?.waitForCompletion(upTo: 5)
         terminateProcesses()
     }
@@ -690,7 +738,7 @@ extension UserDefaults: PollingStorage {}
         let previous = lastProjection
         refreshProjection(duringStatusDraw: true)
         guard let current = lastProjection else { return }
-        if previous == nil || previous?.selected != current.selected ||
+        if previous == nil || previous?.selected != current.selected || previous?.staleSelected != current.staleSelected ||
            previous?.providerWarning != current.providerWarning || previous?.unavailableProviders != current.unavailableProviders ||
            previous?.signInProviders != current.signInProviders ||
            previous?.accessibilitySummary != current.accessibilitySummary ||
@@ -713,6 +761,7 @@ extension UserDefaults: PollingStorage {}
         }
         if dropdownModel.budget != budget { dropdownModel.budget = budget }
         armBudgetRefresh(budget, wall: wall, mono: mono)
+        armStaleRefresh(projected.nextTransition, mono: mono)
         settings.updateReportedLimits(projected.profiles)
         lastPresentationWall = wall
         if observations != before {
@@ -725,6 +774,7 @@ extension UserDefaults: PollingStorage {}
             rings.resetElapsedFractions = projected.resetElapsedFractions
             if !duringStatusDraw && RingView.layout == .beside { rings.needsDisplay = true }
         }
+        if rings.staleSlots != projected.staleSelected { rings.staleSlots = projected.staleSelected }
         if rings.unavailableProviders != projected.unavailableProviders { rings.unavailableProviders = projected.unavailableProviders }
         if rings.signInProviders != projected.signInProviders { rings.signInProviders = projected.signInProviders }
         if item.button?.accessibilityLabel() != projected.accessibilitySummary {
@@ -757,6 +807,19 @@ extension UserDefaults: PollingStorage {}
             }
         }
         budgetRefresh = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    private func armStaleRefresh(_ instant: TimeInterval?, mono: TimeInterval) {
+        guard !demo, instant != staleRefreshAt else { return }
+        staleRefresh?.invalidate(); staleRefresh = nil; staleRefreshAt = instant
+        guard let instant else { return }
+        let timer = Timer(timeInterval: min(instant - mono, 30 * 24 * 60 * 60), repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.staleRefresh = nil; self?.staleRefreshAt = nil
+                self?.refreshProjection(); self?.requestLocalDisplay()
+            }
+        }
+        staleRefresh = timer
         RunLoop.main.add(timer, forMode: .common)
     }
     private func sameDropdownRows(_ left: [ProfileDisplay], _ right: [ProfileDisplay]) -> Bool {

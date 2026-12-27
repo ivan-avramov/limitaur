@@ -13,6 +13,22 @@ extension AccountStatus {
     }
 }
 
+/// The plate behind a slot whose data is old.
+enum StaleStyle: String, CaseIterable {
+    case bluePlate, purplePlate, yellowPlate, orangePlate, sepiaPlate, orangeOutline, orangeStripes, greyPlate
+    static let fallback = StaleStyle.orangePlate
+    private var index: Int { Self.allCases.firstIndex(of: self)! }
+    var title: String { ["Blue plate", "Purple plate", "Yellow plate", "Orange plate", "Sepia plate", "Orange outline", "Orange stripes", "Grey plate"][index] }
+    func fill(dark: Bool) -> NSColor {
+        // In case order: sRGB 0–255 and alpha, light then dark.
+        let table: [[CGFloat]] = [[0, 122, 255, 0.30, 10, 132, 255, 0.50], [175, 82, 222, 0.30, 191, 90, 242, 0.50], [255, 204, 0, 0.40, 255, 214, 10, 0.38],
+            [255, 149, 0, 0.34, 255, 159, 10, 0.44], [150, 112, 62, 0.42, 178, 140, 92, 0.52], [255, 149, 0, 0.08, 255, 159, 10, 0.10],
+            [255, 149, 0, 0.12, 255, 159, 10, 0.14], [0, 0, 0, 0.13, 255, 255, 255, 0.17]]
+        let c = Array(table[index].dropFirst(dark ? 4 : 0))
+        return NSColor(srgbRed: c[0] / 255, green: c[1] / 255, blue: c[2] / 255, alpha: c[3])
+    }
+}
+
 func percentText(_ value: Double?) -> String {
     guard let value = validatedPercent(value) else { return "—" }
     if value > 0 && value < 0.5 { return "<1%" }

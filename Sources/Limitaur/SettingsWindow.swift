@@ -14,6 +14,8 @@ enum ProviderCodeChange: Equatable { case saved(String), reset, unchanged, inval
     @Published private(set) var sections: [SettingsSection] = []
     @Published private(set) var indicatorCount: Int
     @Published private(set) var nudgeEnabled: Bool
+    @Published private(set) var staleStyle: StaleStyle
+    private let onStaleStyle: (StaleStyle) -> Void
     @Published private(set) var claudeResetDay: MonthlyResetDay
     @Published private(set) var budget: SharedBudgetConfig
     /// User overrides only; `code(for:)` gives the effective code.
@@ -38,7 +40,9 @@ enum ProviderCodeChange: Equatable { case saved(String), reset, unchanged, inval
          onNudge: @escaping (Bool) -> Void, onConnect: @escaping (String) -> Void, onAbout: @escaping () -> Void,
          onClaudeResetDay: @escaping (MonthlyResetDay) -> Void = { _ in },
          onBudget: @escaping (SharedBudgetConfig) -> Void = { _ in },
-         providerCodes: [String: String] = [:], onProviderCodes: @escaping ([String: String]) -> Void = { _ in }) {
+         providerCodes: [String: String] = [:], onProviderCodes: @escaping ([String: String]) -> Void = { _ in },
+         staleStyle: StaleStyle = .fallback, onStaleStyle: @escaping (StaleStyle) -> Void = { _ in }) {
+        self.staleStyle = staleStyle; self.onStaleStyle = onStaleStyle
         self.profiles = profiles; self.indicatorCount = indicatorCount; self.nudgeEnabled = nudgeEnabled
         self.claudeResetDay = claudeResetDay; self.budget = budget.validated
         self.editable = editable; self.onProfiles = onProfiles; self.onIndicatorCount = onIndicatorCount
@@ -165,6 +169,10 @@ enum ProviderCodeChange: Equatable { case saved(String), reset, unchanged, inval
         guard (1...8).contains(count), count != indicatorCount else { return }
         indicatorCount = count
         onIndicatorCount(count)
+    }
+
+    func setStaleStyle(_ style: StaleStyle) {
+        if style != staleStyle { staleStyle = style; onStaleStyle(style) }
     }
 
     func setNudge(_ enabled: Bool) {
@@ -603,7 +611,9 @@ struct GeneralSettingsView: View {
                 Picker("Indicators", selection: Binding(get: { model.indicatorCount }, set: { model.setIndicatorCount($0) })) {
                     ForEach(1...8, id: \.self) { Text("\($0)").tag($0) }
                 }.pickerStyle(.segmented)
-            } header: { Text("Menu bar") } footer: { footnote("Number of usage bars shown in the menu bar.") }
+                Picker("Stale bars", selection: Binding(get: { model.staleStyle }, set: { model.setStaleStyle($0) })) { ForEach(StaleStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.pickerStyle(.menu)
+            } header: { Text("Menu bar") } footer: { footnote("Number of usage bars shown in the menu bar. A bar whose data is more than 200 seconds old keeps its last value on this background.") }
             Section {
                 Toggle("Track a shared monthly budget", isOn: Binding(get: { model.budget.enabled }, set: { model.setBudgetEnabled($0) }))
                 if model.budget.enabled {

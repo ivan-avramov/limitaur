@@ -202,8 +202,10 @@ public func pollInterval(jitter: Double) -> TimeInterval {
     return nominalPollInterval + min(1.5, max(0, jitter))
 }
 public let retentionSlack: TimeInterval = pollInterval(jitter: 1.5) + cadenceTolerance + 1
-/// Longest a rate-limited account's last usage stays in the bars after its fetch: two polls at the slowest learned interval.
+/// Longest a rate-limited account's last usage counts as fresh after its fetch (not how long it is shown): two polls at the slowest learned interval.
 public let retentionCap: TimeInterval = 2 * PollingPolicy.ceiling
+/// Age from which the bars mark data as old: past the slowest poll, so a healthy account does not normally flash the mark.
+public let staleMarkAge: TimeInterval = PollingPolicy.ceiling + 20
 
 public struct RankedMetric: Sendable, Equatable {
     public var providerID: ProviderID

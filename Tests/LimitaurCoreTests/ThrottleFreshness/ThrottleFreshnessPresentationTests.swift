@@ -16,7 +16,7 @@ import LimitaurCore
         #expect(projected.profiles.first?.message?.contains("Cached usage stale") == false)
         #expect(await rig.transport.count() == 2)
         let expired = rig.project(display, at: 148.5, observations: &seen)
-        #expect(expired.selected.isEmpty)
+        #expect(expired.selected.count == 1)
         #expect(expired.profiles.first?.fetchedAge == 148.5)
         #expect(expired.profiles.first?.message?.contains("Cached usage stale") == true)
         await rig.close()

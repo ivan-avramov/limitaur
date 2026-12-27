@@ -64,7 +64,14 @@ private struct Rig {
         transport = Script(["a": steps].merging(more) { $1 })
         monitor = Monitor(clock: clock, credentials: CredentialStore(files: Files(), keychain: NoKeychain()), transport: transport)
         await monitor.setProfiles(ids.map { AccountProfile(id: $0, providerID: "codex", label: $0, source: .codexFile("/" + $0)) })
-        if more.isEmpty { await monitor.settle() } else { await transport.waitHeld("b") }
+        if more.isEmpty { await monitor.settle() } else { await transport.waitHeld("b"); await waitApplied() }
+    }
+    private func waitApplied() async {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while await monitor.display().profiles.first?.snapshot == nil {
+            if ContinuousClock.now >= deadline { Issue.record("first reply for a was never applied"); return }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
     }
     func poll(_ t: TimeInterval) async { clock.at(t); await monitor.refresh(); await monitor.settle() }
     func shown(_ t: TimeInterval) async -> Int { clock.at(t); return await monitor.display().selected.count }

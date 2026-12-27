@@ -183,6 +183,13 @@ private func checkLive() {
             zero.count = count; zero.selected = [RankedMetric(snapshot: zeroSnapshot, metric: zeroSnapshot.metrics[0])]
             try png(zero, path: directory + "/bars-\(count)-zero-\(theme).png", appearance: appearance)
         }
+        let old = UsageSnapshot(providerID: "claude", accountID: "demo-old", accountLabel: "Demo", fetchedAt: now,
+                                metrics: [29, 86, 97, 11].map { UsageMetric(id: "old-\($0)", label: "Session", usedPercent: Double($0)) })
+        for style in StaleStyle.allCases {
+            let bars = RingView(frame: NSRect(x: 0, y: 0, width: RingView.statusWidth(for: 4), height: 24))
+            bars.count = 4; bars.selected = old.metrics.map { RankedMetric(snapshot: old, metric: $0) }; bars.staleSlots = [true, true, true, false]; bars.staleStyle = style
+            try png(bars, path: directory + "/stale-\(style.rawValue)-\(theme).png", appearance: appearance)
+        }
         let cursor = UsageSnapshot(providerID: "cursor", accountID: "demo-c", accountLabel: "Demo", fetchedAt: now,
                                    metrics: [UsageMetric(id: "spend", label: "Monthly spend", usedPercent: 2,
                                                          resetsAt: now.addingTimeInterval(12 * 86400))],
