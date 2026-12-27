@@ -19,7 +19,7 @@ Light four-eyes run of 2026-12-27 on docs/proposals/stale-plates.md. Baseline ec
 | 4 | codex, opus | CHANGELOG entries and two comments contradicted the new behaviour | Adopted, fixed |
 | 5 | codex | Tests did not pin the colour table or a stale warning-level fill | Adapted: checker tests SPTable and SPWarningFill; a hosted General picker test and a demo-export test declined (exports rendered and inspected by the designer) |
 | 6 | codex, opus | The checker miscounted the amended assertions | Corrected by the checker: nine |
-| 7 | opus (major) | A changed credential during a throttle still empties the bars | Declined for this increment, shown to the operator; residual and backlog |
+| 7 | opus (major) | A changed credential during a throttle still empties the bars | Declined for this increment, shown to the operator, who chose to ship ("p13: ship"); residual and backlog |
 | 8 | opus | Preference protocol has default implementations | Adapted: recorded in specification item 8 |
 | 9 | checker | With a frozen clock just short of a transition the one-shot timer re-arms repeatedly | Declined: not reproduced with a running clock; residual |
 | 10 | codex (verify) | A promoted ninth metric can read "fresh" between its row's nominal deadline and 200 s | Declined: needs more than eight metrics and a coinciding reset; residual |
