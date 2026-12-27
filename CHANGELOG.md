@@ -4,11 +4,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+
+## [1.1.0] - 2026-12-27
+
 ### Changed
 - The menu-bar bars keep an account's last usage when the provider stops answering, for as long as the account keeps it and until that window's reset time passes (an account that needs sign-in still shows "×", and a changed credential during a throttle still clears it). A bar whose data is more than 200 seconds old sits on a coloured plate; choose its style in Settings, General, "Stale bars" (orange plate by default).
 - The learned poll interval can now rise to 180 seconds (was 120) when a provider keeps rate limiting, so Limitaur backs off further instead of being throttled again at its slowest pace.
 - While an account is rate limited with a provider-declared Retry-After, its last usage counts as current (is not marked stale in the menu) for up to 360 seconds after the fetch (was 300), twice the slowest poll interval.
-
 
 ## [1.0.2] - 2026-11-29
 
